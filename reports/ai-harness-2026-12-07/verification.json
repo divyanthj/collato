@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-07",
+  "scope": "Local worktree; production not deployed",
+  "tests": {
+    "passed": 106,
+    "failed": 0,
+    "command": "node --experimental-vm-modules --test scripts/tests/*.test.cjs tests/*.test.mjs"
+  },
+  "lint": "passed",
+  "liveModelCheck": {
+    "model": "gpt-6-luna",
+    "syntheticOnly": true,
+    "customerDatabaseAccess": false,
+    "modelCalls": 5,
+    "artifactCreated": true,
+    "ticketCreatedThenCompleted": true
+  },
+  "uiCheck": {
+    "syntheticRecords": true,
+    "ownerRequestQueuedThenCompleted": true,
+    "clarificationSubmitted": true,
+    "mobileNoHorizontalOverflow": true
+  },
+  "productionDeployment": false
+}

@@ -28,26 +28,26 @@ export function InviteAcceptLanding({ inviteParams = {}, searchParams }) {
   }, []);
   const title = type === "organization" ? `Accept invitation to ${inviteName || "this organization"}` : `Accept invitation to ${inviteName || "this workspace"}`;
   const subtitle = type === "organization"
-    ? `Sign in with the invited email address to join ${inviteName || "the organization"}${role ? ` as ${role}` : ""}. You should land straight into the shared workspace flow after access is confirmed.`
+    ? `Sign in with the invited email address to join ${inviteName || "the organization"}${role ? ` as ${role}` : ""}. Once you join a workspace, you can give updates through voice and photos.`
     : `Sign in with the invited email address to join ${inviteName || "the workspace"}${organizationName ? ` in ${organizationName}` : ""}.`;
   const isReady = Boolean(type === "organization" ? organizationSlug : workspaceSlug);
 
   return (
-    <main className="min-h-screen px-4 py-8 lg:px-6">
-      <section className="mx-auto max-w-3xl">
-        <div className="glass-panel rounded-[2.25rem] p-8 lg:p-10">
+    <main className="min-h-screen px-5 py-10 sm:py-14">
+      <section className="mx-auto max-w-md">
+        <div className="simple-panel p-6 sm:p-7">
           <p className="section-kicker">Invitation</p>
-          <h1 className="mt-3 text-4xl font-semibold leading-tight text-neutral">{title}</h1>
-          <p className="mt-4 max-w-2xl text-base leading-8 text-base-content/72">{subtitle}</p>
+          <h1 className="mt-3 text-3xl font-semibold leading-tight text-neutral">{title}</h1>
+          <p className="mt-4 text-sm leading-7 text-base-content/65">{subtitle}</p>
 
-          <div className="mt-8 rounded-[1.75rem] border border-base-300 bg-base-100 p-6">
+          <div className="mt-6">
             <div className="text-sm font-semibold text-neutral">Continue with Google</div>
             <p className="mt-2 text-sm leading-7 text-base-content/65">
               Use the same email address that received the invitation so we can match it correctly and get you into the right workspace without extra setup.
             </p>
             <button
               type="button"
-              className="btn btn-primary mt-4"
+              className="btn btn-outline mt-4 w-full"
               onClick={() => signIn("google", { callbackUrl: currentUrl, prompt: "select_account" })}
               disabled={!isReady}
             >
@@ -56,7 +56,7 @@ export function InviteAcceptLanding({ inviteParams = {}, searchParams }) {
           </div>
 
           <div className="mt-6">
-            <AuthEntryPanel mode="hero" redirectTo={currentUrl} />
+            <AuthEntryPanel mode="compact" redirectTo={currentUrl} />
           </div>
         </div>
       </section>

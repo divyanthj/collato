@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/automation/worker",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/notifications/workspace-update-digests",
       "schedule": "0 0 * * *"
     }

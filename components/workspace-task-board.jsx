@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { AlertBanner } from "@/components/alert-banner";
 import { readResponsePayload } from "@/lib/client-api";
 import { trackDatafastGoal } from "@/lib/client-analytics";
@@ -22,7 +22,11 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
     const [dragTaskId, setDragTaskId] = useState(null);
     const [dropTargetStatus, setDropTargetStatus] = useState(null);
     const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
-    const [isPending, startTransition] = useTransition();
+    const [isPending, setIsPending] = useState(false);
+    function startTransition(callback) {
+        setIsPending(true);
+        Promise.resolve().then(callback).finally(() => setIsPending(false));
+    }
     const memberDirectory = useMemo(() => (workspace.activeMembers ?? workspace.currentMembers ?? workspace.members).filter((member) => member.status === "active").map((member) => ({
         email: member.email,
         name: member.email === workspace.ownerEmail

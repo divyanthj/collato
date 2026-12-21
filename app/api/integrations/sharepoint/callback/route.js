@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getAuthorizedWorkspace, upsertSharePointConnection } from "@/lib/data";
+import { getAuthorizedOwnerWorkspace, upsertSharePointConnection } from "@/lib/data";
 import {
   encryptSharePointToken,
   exchangeSharePointCode,
@@ -40,7 +40,7 @@ export const GET = auth(async (request) => {
       throw new Error("Microsoft connection must be completed by the same Collato user.");
     }
 
-    const workspace = await getAuthorizedWorkspace(workspaceSlug, request.auth.user.email);
+    const workspace = await getAuthorizedOwnerWorkspace(workspaceSlug, request.auth.user.email);
     if (!workspace) {
       throw new Error("You do not have access to this workspace.");
     }

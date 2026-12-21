@@ -1,42 +1,17 @@
-import { AskCollatoPanel } from "@/components/ask-collato-panel";
 import Link from "next/link";
-import { ClientEventTracker } from "@/components/client-event-tracker";
 
-const WORKSPACE_TABS = [
-  { id: "hub", label: "Overview", href: slug => `/dashboard/${slug}` },
-  { id: "evidence", label: "Evidence", href: slug => `/dashboard/${slug}/evidence` },
-  { id: "tasks", label: "Tasks", href: slug => `/dashboard/${slug}/tasks` },
-  { id: "report", label: "Reports", href: slug => `/dashboard/${slug}/report` }
-];
-
-export function WorkspaceSubnav({ workspaceSlug, activeTab }) {
-  if (!workspaceSlug) {
-    return null;
-  }
-
-  return (
-    <div className="mt-5 max-w-full overflow-x-auto pb-1">
-      <ClientEventTracker key={`${workspaceSlug}:${activeTab}`} goalName="workspace_section_viewed" metadata={{ section: activeTab }} />
-      <div className="flex flex-wrap items-center gap-3"><AskCollatoPanel workspaceSlug={workspaceSlug} /><div role="tablist" className="tabs tabs-boxed w-max rounded-[1rem] border border-base-300 bg-base-100/90 p-1">
-        {WORKSPACE_TABS.map((tab) => {
-          const isActive = tab.id === activeTab;
-          return (
-            <Link
-              key={tab.id}
-              href={tab.href(workspaceSlug)}
-              role="tab"
-              aria-selected={isActive}
-              className={`tab flex-none whitespace-nowrap rounded-xl border border-transparent px-3 text-xs transition sm:text-sm ${
-                isActive
-                  ? "tab-active !border-neutral !bg-neutral !text-neutral-content"
-                  : "text-base-content/72 hover:border-base-300 hover:bg-base-200/70 hover:text-neutral"
-              }`}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </div></div>
-    </div>
+export function WorkspaceSubnav({ workspaceSlug, canManage = false, active = "knowledge" }) {
+  if (!workspaceSlug) return null;
+  const base = `/dashboard/${encodeURIComponent(workspaceSlug)}`;
+  const links = [{ label: "Knowledge", section: "knowledge", href: `${base}/knowledge` }];
+  if (canManage) links.push(
+    { label: "AI workbench", section: "automation", href: `${base}/automation` },
+    { label: "Progress", section: "tasks", href: `${base}/tasks` },
+    { label: "Reports", section: "report", href: `${base}/report` }
   );
+  return <nav aria-label="Workspace" className="mt-6 flex flex-wrap items-center gap-x-1 gap-y-2 border-b border-base-300 pb-4">
+    {links.map(link => <Link key={link.section} href={link.href} aria-current={active === link.section ? "page" : undefined} className={`rounded-xl px-3 py-2 text-sm font-medium ${active === link.section ? "bg-base-200 text-primary" : "text-base-content/65 hover:bg-base-200"}`}>{link.label}</Link>)}
+    <Link href="/dashboard" className="btn btn-primary btn-sm ml-auto">Give an update</Link>
+    <Link href="/dashboard?view=knowledge" className="w-full pt-1 text-xs text-base-content/50 sm:ml-3 sm:w-auto sm:pt-0">All workspaces</Link>
+  </nav>;
 }

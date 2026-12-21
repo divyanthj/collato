@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertBanner } from "@/components/alert-banner";
 import { readResponsePayload } from "@/lib/client-api";
@@ -17,7 +17,7 @@ export function InviteInbox({
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
   const [pendingKey, setPendingKey] = useState("");
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
   const totalInvites = organizationInvites.length + workspaceInvites.length;
   const hasInvites = totalInvites > 0;
   const sections = useMemo(() => ([
@@ -35,13 +35,13 @@ export function InviteInbox({
     }
   ]), [organizationInvites, workspaceInvites]);
 
-  const handleInviteAction = (type, payload, actionLabel) => {
+  const handleInviteAction = async (type, payload, actionLabel) => {
     setError(null);
     setSuccessMessage(null);
     const itemKey = `${type}:${payload.organizationSlug ?? payload.workspaceSlug}:${actionLabel}`;
     setPendingKey(itemKey);
 
-    startTransition(async () => {
+    setIsPending(true);
       try {
         const endpoint = actionLabel === "accept" ? "/api/onboarding/accept-invite" : "/api/onboarding/reject-invite";
         const response = await fetch(endpoint, {
@@ -63,8 +63,8 @@ export function InviteInbox({
         setError(inviteError instanceof Error ? inviteError.message : `Could not ${actionLabel} invite`);
       } finally {
         setPendingKey("");
+        setIsPending(false);
       }
-    });
   };
 
   return (
@@ -106,8 +106,8 @@ export function InviteInbox({
                           <div className="font-semibold text-neutral">{invite.name}</div>
                           <div className="mt-1 text-sm text-base-content/60">
                             {section.key === "organization"
-                              ? `Invited by ${invite.ownerName} as ${invite.role}`
-                              : `${invite.organizationName} | Invited by ${invite.ownerName} as ${invite.role}`}
+                              ? `Invited by ${invite.ownerName} as ${invite.role === "member" ? "contributor" : invite.role}`
+                              : `${invite.organizationName} | Invited by ${invite.ownerName} as ${invite.role === "member" ? "contributor" : invite.role}`}
                           </div>
                         </div>
                         <div className="badge badge-outline">{invite.status ?? "invited"}</div>
@@ -116,7 +116,7 @@ export function InviteInbox({
                       <div className="mt-4 flex flex-wrap gap-2">
                         <button
                           type="button"
-                          className="btn btn-outline btn-sm"
+                          className="btn btn-primary btn-sm"
                           onClick={() => handleInviteAction(acceptType, acceptPayload, "accept")}
                           disabled={isPending}
                         >

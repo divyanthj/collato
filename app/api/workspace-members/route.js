@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { addWorkspaceMember, removeWorkspaceMember, updateWorkspaceMemberNotificationPreference } from "@/lib/data";
+import { addWorkspaceMember, removeWorkspaceMember, updateWorkspaceMemberNotificationPreference, updateWorkspaceMemberRole } from "@/lib/data";
 import { isResendConfigured, sendWorkspaceInviteEmail } from "@/lib/resend";
 export const POST = auth(async (request) => {
     if (!request.auth?.user?.email) {
@@ -41,7 +41,7 @@ export const POST = auth(async (request) => {
     catch (error) {
         const message = error instanceof Error ? error.message : "Could not add member";
         const status = message === "Only workspace owners or organization admins can manage workspace access" ||
-            message === "Only workspace owners/admins or organization owners can manage workspace access"
+            message === "Only workspace owners/admins or organization owners can manage workspace access" || message === "Only organization owners can manage workspace access"
             ? 403
             : message === "Workspace not found"
                 ? 404
@@ -71,7 +71,7 @@ export const DELETE = auth(async (request) => {
     catch (error) {
         const message = error instanceof Error ? error.message : "Could not remove member";
         const status = message === "Only workspace owners or organization admins can manage workspace access" ||
-            message === "Only workspace owners/admins or organization owners can manage workspace access"
+            message === "Only workspace owners/admins or organization owners can manage workspace access" || message === "Only organization owners can manage workspace access"
             ? 403
             : message === "Workspace not found"
                 ? 404
@@ -88,6 +88,15 @@ export const PATCH = auth(async (request) => {
     }
     const body = await request.json();
     const workspaceSlug = String(body.workspaceSlug ?? "").trim();
+    if (body.role !== undefined) {
+        try {
+            const workspace = await updateWorkspaceMemberRole({ workspaceSlug, memberEmail: String(body.memberEmail || ""), role: body.role, requesterEmail: request.auth.user.email, requesterName: request.auth.user.name || "" });
+            return NextResponse.json(workspace);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : "Could not change role";
+            return NextResponse.json({ error: message }, { status: message.startsWith("Only organization owners") ? 403 : message.endsWith("not found") ? 404 : 400 });
+        }
+    }
     const notificationPreference = String(body.notificationPreference ?? "").trim();
     if (!workspaceSlug || !notificationPreference) {
         return NextResponse.json({ error: "Missing required fields" }, { status: 400 });

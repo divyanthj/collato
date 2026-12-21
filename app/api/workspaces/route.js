@@ -51,7 +51,7 @@ export const DELETE = auth(async (request) => {
     }
     catch (error) {
         const message = error instanceof Error ? error.message : "Could not delete workspace";
-        const status = message === "Only workspace owners or organization admins can delete workspaces"
+        const status = message === "Only organization owners can delete workspaces"
             ? 403
             : message === "Workspace not found"
                 ? 404

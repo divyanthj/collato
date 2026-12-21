@@ -3,289 +3,60 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { AccessGateway } from "@/components/access-gateway";
 import { ClientEventTracker } from "@/components/client-event-tracker";
-import { CreateOrganizationButton } from "@/components/create-organization-button";
-import { DashboardTodayPanel } from "@/components/dashboard-today-panel";
+import { CaptureHome } from "@/components/capture-home";
 import { InviteInbox } from "@/components/invite-inbox";
-import { OrganizationSwitcher } from "@/components/organization-switcher";
-import { OrganizationMemberManager } from "@/components/organization-member-manager";
 import { AlertBanner } from "@/components/alert-banner";
 import { assertUserCanCreateOrganization } from "@/lib/billing";
-import { createOrganization, getWorkspaceDashboardData } from "@/lib/data";
+import { createOrganization, getCaptureContext, getWorkspaceDashboardData } from "@/lib/data";
 import { getDisplayNameFromEmail } from "@/lib/user-display-name";
 
-function readSearchParam(value) {
-    if (Array.isArray(value)) {
-        return String(value[0] ?? "");
+const param = value => typeof value === "string" ? value : "";
+
+export default async function DashboardPage({ searchParams }) {
+  const session = await auth();
+  if (!session?.user?.email) redirect("/sign-in?callbackUrl=%2Fdashboard");
+  let checkoutError = "";
+  let createdSlug = "";
+  if (param(searchParams?.postCheckoutCreateOrg) === "1") {
+    try {
+      await assertUserCanCreateOrganization(session.user.email);
+      const created = await createOrganization({ name: param(searchParams?.postCheckoutOrgName) || "My organization", ownerName: session.user.name || "Owner", ownerEmail: session.user.email });
+      createdSlug = created.slug;
+    } catch (error) {
+      if (error.message !== "You already own an organization") checkoutError = "We couldn’t finish creating your organization. Please try again.";
     }
-    return typeof value === "string" ? value : "";
+    if (createdSlug) redirect(`/dashboard/organization?org=${encodeURIComponent(createdSlug)}`);
+  }
+  const [context, dashboard] = await Promise.all([
+    getCaptureContext(session.user.email),
+    getWorkspaceDashboardData(session.user.email, session.user.name, param(searchParams?.org))
+  ]);
+  const { accessGate, pendingOrganizationInvites = [], pendingWorkspaceInvites = [] } = dashboard;
+  const ownerOrganizations = context.organizations.filter(org => org.role === "owner");
+  const knowledgeWorkspaces = context.workspaces.filter(workspace => workspace.canReadKnowledge);
+  const displayName = getDisplayNameFromEmail(session.user.email, "there", session.user.name);
+  const knowledgeView = param(searchParams?.view) === "knowledge" && knowledgeWorkspaces.length > 0;
+
+  return <main className="simple-home mx-auto max-w-5xl px-5 pb-16 pt-8 sm:px-8">
+    <ClientEventTracker goalName="auth_success" metadata={{ source: "dashboard_session" }} oncePerSessionKey={`auth_success:${session.user.email}`} />
+    {checkoutError && <AlertBanner tone="error">{checkoutError}</AlertBanner>}
+    {param(searchParams?.inviteAccepted) === "1" && <p className="notice-success mb-4">You’re in. You can start giving updates.</p>}
+    {(pendingOrganizationInvites.length > 0 || pendingWorkspaceInvites.length > 0) && <details className="simple-panel mb-6 p-5" open={!context.workspaces.length}>
+      <summary className="cursor-pointer font-semibold">You have an invitation <span className="ml-2 text-sm font-normal text-base-content/60">{pendingOrganizationInvites.length + pendingWorkspaceInvites.length} pending</span></summary>
+      <div className="mt-4"><InviteInbox organizationInvites={pendingOrganizationInvites} workspaceInvites={pendingWorkspaceInvites} title="Join your team" description="Accept your invitation to start giving updates." /></div>
+    </details>}
+    {knowledgeView ? <div className="mb-8 flex items-center justify-between gap-4"><h1 className="text-3xl font-semibold">Your knowledge bases</h1><Link href="/dashboard" className="btn btn-primary btn-sm">Give an update</Link></div> : context.workspaces.length > 0 ? <CaptureHome displayName={displayName} workspaces={context.workspaces} /> : context.organizations.length > 0 ? <section className="simple-panel mx-auto max-w-xl px-6 py-16 text-center">
+      <div className="section-kicker">Almost ready</div><h1 className="mt-3 text-3xl font-semibold">A place for your team’s updates.</h1>
+      <p className="mt-4 text-base-content/65">{ownerOrganizations.length ? "Create your first workspace, then invite your team to start sharing." : "Your owner needs to add you to a workspace before you can give updates."}</p>
+      {ownerOrganizations.length > 0 && <Link className="btn btn-primary mt-6" href={`/dashboard/new?org=${encodeURIComponent(ownerOrganizations[0].slug)}`}>Create a workspace</Link>}
+    </section> : accessGate ? <AccessGateway displayName={displayName} suggestedOrganizationName={accessGate.suggestedOrganizationName} hasOwnedOrganization={accessGate.hasOwnedOrganization} accessibleOrganizations={accessGate.accessibleOrganizations || []} pendingOrganizationInvites={[]} pendingWorkspaceInvites={[]} requiresCheckout={Boolean(accessGate.requiresCheckout)} billingStatus={accessGate.billingStatus || null} /> : null}
+
+    {(ownerOrganizations.length > 0 || knowledgeWorkspaces.length > 0) && <section className={`management-shelf ${knowledgeView ? "" : "mt-12 border-t border-base-300 pt-7"}`}>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold">Your team spaces</h2>{ownerOrganizations.length > 0 && <Link href={`/dashboard/organization?org=${encodeURIComponent(ownerOrganizations[0].slug)}`} className="text-sm font-medium text-primary">Manage organization <span aria-hidden="true">↗</span></Link>}</div>
+      <div className="grid gap-3 sm:grid-cols-2">{knowledgeWorkspaces.map(workspace => <Link className="workspace-tile simple-panel flex items-center justify-between gap-4 p-5" key={workspace.slug} href={`/dashboard/${workspace.slug}/knowledge`}>
+        <div className="min-w-0"><p className="truncate text-xs text-base-content/55">{workspace.organizationName}</p><h3 className="mt-1 truncate font-semibold">{workspace.name}</h3><p className="mt-2 text-xs text-primary">Open knowledge base</p></div><span className="text-xl text-primary" aria-hidden="true">↗</span>
+      </Link>)}</div>
+      {ownerOrganizations.length > 1 && <div className="mt-4 flex flex-wrap gap-4">{ownerOrganizations.slice(1).map(org => <Link key={org.slug} href={`/dashboard/organization?org=${encodeURIComponent(org.slug)}`} className="text-sm text-primary">Manage {org.name} ↗</Link>)}</div>}
+    </section>}
+  </main>;
 }
-
-export default async function WorkspacePage({ searchParams }) {
-    const session = await auth();
-    const signedInUserName = getDisplayNameFromEmail(session?.user?.email, "Signed in user", session?.user?.name);
-    const postCheckoutCreateOrg = readSearchParam(searchParams?.postCheckoutCreateOrg) === "1";
-    const postCheckoutOrgName = readSearchParam(searchParams?.postCheckoutOrgName);
-    let postCheckoutError = "";
-    if (session?.user?.email && postCheckoutCreateOrg) {
-        try {
-            await assertUserCanCreateOrganization(session.user.email);
-            const organization = await createOrganization({
-                name: postCheckoutOrgName || `${session.user.name?.trim() || "My"} Organization`,
-                ownerName: session.user.name ?? "Organization owner",
-                ownerEmail: session.user.email
-            });
-            redirect(`/dashboard?org=${encodeURIComponent(organization.slug)}&orgCreated=1`);
-        }
-        catch (error) {
-            const message = error instanceof Error ? error.message : "";
-            if (message === "You already own an organization") {
-                redirect("/dashboard");
-            }
-            postCheckoutError = message || "We could not finish organization creation after checkout. Please try again.";
-        }
-    }
-    const selectedOrganizationSlug = readSearchParam(searchParams?.org);
-    const orgCreated = readSearchParam(searchParams?.orgCreated) === "1";
-    const inviteAccepted = readSearchParam(searchParams?.inviteAccepted) === "1";
-    const authSuccess = readSearchParam(searchParams?.authSuccess) === "1";
-    const blockedWorkspaceSlug = readSearchParam(searchParams?.workspace);
-    const blockedWorkspaceName = readSearchParam(searchParams?.workspaceName);
-    const blockedWorkspaceReason = readSearchParam(searchParams?.workspaceReason);
-    const { organization, organizations, workspaces, recentUpdates, todayTasks, permissions, accessGate, pendingOrganizationInvites, pendingWorkspaceInvites, fallbackFromGatedOrg } = await getWorkspaceDashboardData(session?.user?.email, session?.user?.name, selectedOrganizationSlug);
-    const organizationQuery = organization?.slug ? `?org=${encodeURIComponent(organization.slug)}` : "";
-    const workspaceBlockedMessage = blockedWorkspaceSlug
-        ? blockedWorkspaceReason === "subscription_required"
-            ? `${blockedWorkspaceName || blockedWorkspaceSlug} cannot be opened yet because this organization needs an active subscription.`
-            : blockedWorkspaceReason === "workspace_access_denied"
-                ? `${blockedWorkspaceName || blockedWorkspaceSlug} cannot be opened from this account.`
-                : `${blockedWorkspaceName || blockedWorkspaceSlug} is not available right now.`
-        : "";
-    const stats = [
-        { label: "Organization", value: organization?.name ?? "None yet", note: organization ? `${organization.memberCount ?? organization.currentMembers?.length ?? organization.members.length} members in the parent org` : "Sign in to create an organization" },
-        { label: "Visible workspaces", value: String(workspaces.length), note: workspaces.length ? "Workspaces you can currently access" : "No workspaces yet" },
-        {
-            label: "Org members",
-            value: String(organization?.memberCount ?? organization?.currentMembers?.length ?? organization?.members.length ?? 0),
-            note: organization ? "People who can participate in org workspaces" : "No member graph yet"
-        },
-        {
-            label: "Knowledge files",
-            value: String(workspaces.reduce((count, workspace) => count + workspace.fileCount, 0)),
-            note: workspaces.length ? "Files stored across your workspaces" : "No files captured yet"
-        },
-        {
-            label: "Updates",
-            value: String(workspaces.reduce((count, workspace) => count + workspace.updateCount, 0)),
-            note: workspaces.length ? "Field and team updates captured" : "No updates captured yet"
-        },
-        {
-            label: "Tasks",
-            value: String(workspaces.reduce((count, workspace) => count + workspace.taskCount, 0)),
-            note: workspaces.length ? "Shared next steps across workspaces" : "No tasks logged yet"
-        }
-    ];
-    if (session?.user?.email && accessGate && !organization) {
-        return (<main className="min-h-screen px-4 py-6 lg:px-6">
-      <section className="mx-auto max-w-7xl">
-        {session?.user?.email ? <ClientEventTracker
-            goalName="auth_success"
-            metadata={{
-                source: authSuccess ? "auth_redirect" : "dashboard_session"
-            }}
-            oncePerSessionKey={`auth_success:${session.user.email}`}
-          /> : null}
-        <AccessGateway
-          displayName={signedInUserName}
-          suggestedOrganizationName={accessGate.suggestedOrganizationName}
-          hasOwnedOrganization={accessGate.hasOwnedOrganization}
-          accessibleOrganizations={accessGate.accessibleOrganizations ?? []}
-          pendingOrganizationInvites={accessGate.pendingOrganizationInvites}
-          pendingWorkspaceInvites={accessGate.pendingWorkspaceInvites}
-          requiresCheckout={Boolean(accessGate.requiresCheckout)}
-          billingStatus={accessGate.billingStatus ?? null}
-        />
-      </section>
-    </main>);
-    }
-    return (<main className="min-h-screen px-4 py-4 lg:px-6">
-      {session?.user?.email ? <ClientEventTracker
-          goalName="auth_success"
-          metadata={{
-              source: authSuccess ? "auth_redirect" : "dashboard_session"
-          }}
-          oncePerSessionKey={`auth_success:${session.user.email}`}
-        /> : null}
-      <div className="mx-auto max-w-[1500px]">
-        <section className="min-w-0 space-y-4">
-          {(pendingOrganizationInvites.length > 0 || pendingWorkspaceInvites.length > 0) ? (
-            <div className="glass-panel rounded-[2rem] p-6">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <div className="text-xs uppercase tracking-[0.24em] text-primary/60">Invitations</div>
-                  <h2 className="mt-2 text-2xl font-semibold text-neutral">Invitation inbox</h2>
-                </div>
-                <div className="badge badge-outline self-start sm:self-center">
-                  {pendingOrganizationInvites.length + pendingWorkspaceInvites.length} pending
-                </div>
-              </div>
-              <div className="mt-6">
-                <InviteInbox
-                  organizationInvites={pendingOrganizationInvites}
-                  workspaceInvites={pendingWorkspaceInvites}
-                  title="Pending invitations"
-                  description="Accept or decline pending organization and workspace invites in one place."
-                />
-              </div>
-            </div>
-          ) : null}
-
-          {organization ? (
-            <DashboardTodayPanel
-              workspaces={workspaces}
-              todayTasks={todayTasks}
-              recentUpdates={recentUpdates}
-              isAuthenticated={Boolean(session?.user?.email)}
-              currentUserName={signedInUserName}
-              currentUserEmail={session?.user?.email ?? ""}
-              canManageAiPrivacy={permissions.organizationRole === "owner"}
-            />
-          ) : null}
-
-          <div className="glass-panel rounded-[2rem] p-6">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-              <div className="min-w-0 flex-1">
-                <div className="text-xs uppercase tracking-[0.24em] text-primary/60">Organization hub</div>
-                <h1 className="mt-2 max-w-4xl text-3xl font-semibold leading-tight text-neutral lg:text-4xl">{organization?.name ?? "Your organization"}</h1>
-                <p className="mt-3 max-w-3xl text-sm leading-7 text-base-content/70">
-                  This screen shows the organization-level view first. The organization owns the workspaces, while each workspace remains its own focused operating context.
-                </p>
-              </div>
-              <div className="flex shrink-0 flex-wrap gap-3 lg:justify-end">
-                {organization ? (<Link href={`/dashboard/organization${organizationQuery}`} className="btn btn-outline">
-                    Organization settings
-                  </Link>) : null}
-                {permissions.canCreateWorkspaces ? (<Link href={`/dashboard/new${organizationQuery}`} className="btn btn-primary">
-                    Create workspace
-                  </Link>) : (<span className="btn btn-disabled">
-                    Create workspace
-                  </span>)}
-                {organization && accessGate && !accessGate.hasOwnedOrganization ? (<CreateOrganizationButton suggestedOrganizationName={accessGate.suggestedOrganizationName} returnTo={`/dashboard?org=${encodeURIComponent(organization.slug)}`} currentUserEmail={session.user.email ?? ""}/>) : null}
-              </div>
-            </div>
-
-            {orgCreated ? <AlertBanner tone="success" className="mt-5">Your organization is ready. You are now viewing it as owner.</AlertBanner> : null}
-            {inviteAccepted ? <AlertBanner tone="success" className="mt-3">Invitation accepted. You now have access.</AlertBanner> : null}
-            {postCheckoutError ? <AlertBanner tone="error" className="mt-3">{postCheckoutError}</AlertBanner> : null}
-            {fallbackFromGatedOrg ? (<AlertBanner tone="success" className="mt-3">
-                {`"${fallbackFromGatedOrg.fromName}" currently requires subscription. Switched to "${fallbackFromGatedOrg.toName}".`}
-              </AlertBanner>) : null}
-            {workspaceBlockedMessage ? <AlertBanner tone="error" className="mt-3">{workspaceBlockedMessage}</AlertBanner> : null}
-
-            <div className="mt-5 flex flex-wrap items-end justify-between gap-3">
-              <OrganizationSwitcher organizations={organizations} selectedOrganizationSlug={organization?.slug ?? ""}/>
-            </div>
-
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-6">
-              {stats.map((stat, index) => (<div key={stat.label} className={`rounded-[1.5rem] bg-base-100 p-5 ${index === 0 ? "sm:col-span-2 2xl:col-span-2" : ""}`}>
-                  <div className="text-xs uppercase tracking-[0.22em] text-primary/60">{stat.label}</div>
-                  <div className={`mt-3 font-semibold leading-tight text-neutral ${index === 0 ? "text-2xl lg:text-3xl" : "text-3xl"}`}>
-                    <span className="block max-w-full break-words">{stat.value}</span>
-                  </div>
-                  <div className="mt-2 text-sm text-base-content/60">{stat.note}</div>
-                </div>))}
-            </div>
-          </div>
-
-          <div className="glass-panel rounded-[2rem] p-6">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                <div className="text-xs uppercase tracking-[0.24em] text-primary/60">Workspaces</div>
-                <h2 className="mt-2 text-2xl font-semibold text-neutral">Your workspaces</h2>
-                </div>
-              <div className="badge badge-outline self-start sm:self-center">{workspaces.length} total</div>
-              </div>
-
-            <div className="mt-6 space-y-4">
-              {workspaces.length > 0 ? (workspaces.map((workspace) => (<div key={workspace.slug} className="rounded-[1.5rem] border border-base-300 bg-base-100 p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                      {accessGate?.requiresCheckout ? (<span className="text-lg font-semibold text-neutral/70">
-                          {workspace.name}
-                        </span>) : (<Link href={`/dashboard/${workspace.slug}`} className="text-lg font-semibold text-neutral transition hover:text-primary">
-                          {workspace.name}
-                        </Link>)}
-                        <p className="mt-2 text-sm leading-6 text-base-content/70">{workspace.description}</p>
-                      </div>
-                      <div className="badge badge-outline">{workspace.memberCount ?? workspace.currentMembers?.length ?? workspace.members.length} members</div>
-                    </div>
-                    <div className="mt-4 flex flex-wrap gap-3 text-sm text-base-content/60">
-                      <span>{workspace.organizationName}</span>
-                      <span>{workspace.fileCount} files</span>
-                      <span>{workspace.updateCount} updates</span>
-                      <span>{workspace.taskCount} tasks</span>
-                      <span>Owner: {workspace.ownerName}</span>
-                    </div>
-                    <p className="mt-4 text-sm leading-6 text-base-content/75">
-                      {workspace.latestActivity ?? "No activity yet. Open the workspace to start adding knowledge or updates."}
-                    </p>
-                    <div className="mt-5 flex flex-wrap gap-3">
-                      {accessGate?.requiresCheckout ? (<>
-                          <span className="btn btn-disabled btn-sm">Overview</span>
-                          <span className="btn btn-disabled btn-sm">Knowledge</span>
-                          <span className="btn btn-disabled btn-sm">Updates</span>
-                          <span className="btn btn-disabled btn-sm">Ask Collato</span>
-                          <span className="btn btn-disabled btn-sm">Tasks</span>
-                        </>) : (<>
-                          <Link href={`/dashboard/${workspace.slug}`} className="btn btn-primary btn-sm">
-                            Overview
-                          </Link>
-                          <Link href={`/dashboard/${workspace.slug}/evidence`} className="btn btn-outline btn-sm">Evidence</Link>
-                          <Link href={`/dashboard/${workspace.slug}/report`} className="btn btn-outline btn-sm">Reports</Link>
-                          <Link href={`/dashboard/${workspace.slug}/chat`} className="btn btn-outline btn-sm">
-                            Ask Collato
-                          </Link>
-                          <Link href={`/dashboard/${workspace.slug}/tasks`} className="btn btn-outline btn-sm">
-                            Tasks
-                          </Link>
-                        </>)}
-                    </div>
-                  </div>))) : (<div className="rounded-[1.5rem] border border-dashed border-base-300 bg-base-100 p-10 text-center text-sm leading-7 text-base-content/60">
-                  No workspaces yet. Create the first workspace to begin collecting files and updates.
-                </div>)}
-              </div>
-          </div>
-
-          {organization ? (<div className="glass-panel rounded-[2rem] p-6">
-              <div className="collapse collapse-arrow rounded-[1.5rem] border border-base-300 bg-base-100">
-                <input type="checkbox" aria-label="Toggle organization members" />
-                <div className="collapse-title pr-12">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="text-xs uppercase tracking-[0.24em] text-primary/60">Organization members</div>
-                      <h2 className="mt-2 text-2xl font-semibold text-neutral">Who can create and join workspaces</h2>
-                      <p className="mt-2 text-sm leading-6 text-base-content/65">
-                        Expand when you need to invite people or update organization-level roles.
-                      </p>
-                    </div>
-                    <div className="badge badge-outline self-start sm:self-center">{organization.workspaceCount} workspaces in org</div>
-                  </div>
-                </div>
-
-                <div className="collapse-content">
-                  <div className="pt-2">
-                    <OrganizationMemberManager organization={organization} canManageMembers={permissions.canManageOrganizationMembers} organizationRole={permissions.organizationRole}/>
-                  </div>
-
-                  <div className="mt-6 flex justify-end">
-                    <Link href={`/dashboard/organization${organizationQuery}`} className="btn btn-outline btn-sm">
-                      Open full organization settings
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            </div>) : null}
-        </section>
-      </div>
-    </main>);
-}
-

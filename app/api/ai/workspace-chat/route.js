@@ -1,7 +1,7 @@
 import { textModelOptions } from "@/lib/ai-models";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getAuthorizedWorkspace, getWorkspaceDetailData, getWorkspaceChatHistory, getWorkspaceChatContext, saveWorkspaceChatMessage } from "@/lib/data";
+import { getAuthorizedOwnerWorkspace, getWorkspaceDetailData, getWorkspaceChatHistory, getWorkspaceChatContext, saveWorkspaceChatMessage } from "@/lib/data";
 import { openai } from "@/lib/openai";
 import { getDisplayNameFromEmail } from "@/lib/user-display-name";
 function buildFallbackFollowUps(question) {
@@ -22,7 +22,7 @@ export const POST = auth(async (request) => {
     if (!workspaceSlug || !question) {
         return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
-    const workspace = await getAuthorizedWorkspace(workspaceSlug, request.auth.user.email);
+    const workspace = await getAuthorizedOwnerWorkspace(workspaceSlug, request.auth.user.email);
     if (!workspace) {
         return NextResponse.json({ error: "You do not have access to this workspace" }, { status: 403 });
     }
@@ -132,6 +132,6 @@ export const GET = auth(async request => {
   const email = request.auth?.user?.email;
   if (!email) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const data = await getWorkspaceDetailData(new URL(request.url).searchParams.get("workspaceSlug") || "", email);
-  if (!data) return NextResponse.json({ error: "Workspace unavailable" }, { status: 403 });
+  if (!data?.permissions.canManageWorkspaceMembers) return NextResponse.json({ error: "Workspace unavailable" }, { status: 403 });
   return NextResponse.json({ messages: await getWorkspaceChatHistory(data.workspace.slug, email) });
 });

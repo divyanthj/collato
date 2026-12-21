@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { createWorkspaceTask, getAuthorizedWorkspace } from "@/lib/data";
+import { createWorkspaceTask, getAuthorizedOwnerWorkspace } from "@/lib/data";
 import { getDisplayNameFromEmail } from "@/lib/user-display-name";
 export const POST = auth(async (request) => {
     if (!request.auth?.user?.email) {
@@ -12,7 +12,7 @@ export const POST = auth(async (request) => {
     if (!workspaceSlug || !title) {
         return NextResponse.json({ error: "Workspace and task title are required" }, { status: 400 });
     }
-    const workspace = await getAuthorizedWorkspace(workspaceSlug, request.auth.user.email);
+    const workspace = await getAuthorizedOwnerWorkspace(workspaceSlug, request.auth.user.email);
     if (!workspace) {
         return NextResponse.json({ error: "You do not have access to this workspace" }, { status: 403 });
     }

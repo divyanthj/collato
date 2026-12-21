@@ -38,7 +38,7 @@ export default async function InvitePage({ searchParams }) {
           workspaceSlug,
           userEmail: session.user.email,
         });
-        redirectTarget = `/dashboard/${encodeURIComponent(workspaceSlug)}?inviteAccepted=1`;
+        redirectTarget = "/dashboard?inviteAccepted=1";
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not accept invitation";

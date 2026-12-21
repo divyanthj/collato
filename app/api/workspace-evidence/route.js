@@ -38,7 +38,7 @@ export const PATCH = auth(async request => {
   const data = await getWorkspaceDetailData(String(input.workspaceSlug || ""), email);
   if (input.kind === "file") {
     const file = data?.files.find(item => item.id === input.id);
-    if (!file || (file.uploadedBy !== email && !data.permissions.canManageWorkspaceMembers)) return NextResponse.json({ error: "You cannot review this evidence" }, { status: 403 });
+    if (!file || (file.uploadedBy !== email && !data.permissions.canReadKnowledge)) return NextResponse.json({ error: "You cannot review this evidence" }, { status: 403 });
     const db = await getDatabase();
     file.knowledgeText = input.summary.trim(); file.reviewState = "reviewed";
     await db.collection("workspace_files").updateOne({ _id: new ObjectId(file.id), workspaceSlug: data.workspace.slug }, { $set: { reviewedKnowledgeText: file.knowledgeText, reviewState: "reviewed", reviewedAt: new Date(), reviewedBy: email } });
@@ -46,7 +46,7 @@ export const PATCH = auth(async request => {
     return NextResponse.json({ success: true });
   }
   const update = data?.updates.find(item => item.id === input.id);
-  if (!update || (update.createdBy !== email && !data.permissions.canManageWorkspaceMembers)) return NextResponse.json({ error: "You cannot review this evidence" }, { status: 403 });
+  if (!update || (update.createdBy !== email && !data.permissions.canReadKnowledge)) return NextResponse.json({ error: "You cannot review this evidence" }, { status: 403 });
   update.structured = { ...update.structured, summary: input.summary.trim() };
   update.reviewState = "reviewed";
   const db = await getDatabase();

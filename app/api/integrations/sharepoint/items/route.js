@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { getAuthorizedOwnerWorkspace } from "@/lib/data";
 import { getSharePointConnectionWithAccessToken } from "@/lib/sharepoint-connection";
 import { listSharePointItems } from "@/lib/sharepoint";
 
@@ -17,6 +18,7 @@ export const GET = auth(async (request) => {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
+    if (!await getAuthorizedOwnerWorkspace(workspaceSlug, request.auth.user.email)) return NextResponse.json({ error: "Only organization owners can manage connections" }, { status: 403 });
     const { accessToken } = await getSharePointConnectionWithAccessToken({
       workspaceSlug,
       userEmail: request.auth.user.email

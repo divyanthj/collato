@@ -1,72 +1,31 @@
 "use client";
-import { useState, useTransition } from "react";
-import { AlertBanner } from "@/components/alert-banner";
+import { useState } from "react";
 import { readResponsePayload } from "@/lib/client-api";
 import { trackDatafastGoal } from "@/lib/client-analytics";
+
 export function AuthEntryPanel({ mode = "hero", redirectTo = "/dashboard" }) {
-    const [email, setEmail] = useState("");
-    const [error, setError] = useState(null);
-    const [statusMessage, setStatusMessage] = useState(null);
-    const [isPending, startTransition] = useTransition();
-    const submitLabel = mode === "compact" ? "Email me a sign-in link" : "Continue with email";
-    const handleEmailSignIn = () => {
-        setError(null);
-        setStatusMessage(null);
-        trackDatafastGoal("auth_started", {
-            method: "email_magic_link",
-            source: mode === "compact" ? "dashboard_sidebar" : "hero_panel"
-        });
-        startTransition(async () => {
-            try {
-                const response = await fetch("/api/auth/email-signin", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        email,
-                        redirectTo
-                    })
-                });
-                const result = await readResponsePayload(response);
-                if (!response.ok) {
-                    throw new Error(result.error ?? "Could not send sign-in email");
-                }
-                trackDatafastGoal("auth_link_sent", { method: "email_magic_link", source: mode === "compact" ? "dashboard_sidebar" : "hero_panel" });
-                setStatusMessage(`Magic link sent to ${email}.`);
-                setEmail("");
-            }
-            catch (signInError) {
-                trackDatafastGoal("auth_failed", { method: "email_magic_link", source: mode === "compact" ? "dashboard_sidebar" : "hero_panel" });
-                setError(signInError instanceof Error ? signInError.message : "Could not send sign-in email");
-            }
-        });
-    };
-    return (<div className={mode === "compact" ? "space-y-3" : "rounded-[1.9rem] border border-white/8 bg-white/[0.03] p-5"}>
-      {mode === "hero" ? (<div>
-          <div className="text-xs uppercase tracking-[0.24em] text-primary/80">Sign in</div>
-          <div className="mt-2 text-xl font-semibold text-neutral">Sign in to start workspace setup</div>
-          <p className="mt-2 text-sm leading-7 text-base-content/74">
-            Use the same invited email address if you were added to a team. Otherwise, sign in to create your first workspace and generate a report-ready summary faster.
-          </p>
-        </div>) : null}
-
-      <div className="grid gap-3">
-        <label className="form-control">
-          <div className="label">
-            <span className="label-text">Work email</span>
-          </div>
-          <input type="email" className="input input-bordered" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com"/>
-        </label>
-
-        <button type="button" className="btn btn-outline" onClick={handleEmailSignIn} disabled={isPending || !email.trim()}>
-          {isPending ? "Sending link..." : submitLabel}
-        </button>
-      </div>
-
-      {statusMessage ? <AlertBanner tone="success" className="mt-1">{statusMessage}</AlertBanner> : null}
-
-      {error ? <AlertBanner tone="error" className="mt-1">{error}</AlertBanner> : null}
-    </div>);
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const source = mode === "compact" ? "dashboard_sidebar" : "hero_panel";
+  async function signIn(event) {
+    event.preventDefault(); setError(""); setStatus(""); setBusy(true);
+    trackDatafastGoal("auth_started", { method: "email_magic_link", source });
+    try {
+      const response = await fetch("/api/auth/email-signin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), redirectTo }) });
+      const result = await readResponsePayload(response);
+      if (!response.ok) throw new Error(result.error || "Could not send your sign-in link.");
+      trackDatafastGoal("auth_link_sent", { method: "email_magic_link", source });
+      setStatus(`Check ${email.trim()} for your sign-in link. You can close this page once it arrives.`);
+    } catch (error) {
+      trackDatafastGoal("auth_failed", { method: "email_magic_link", source });
+      setError(error.message);
+    } finally { setBusy(false); }
+  }
+  return <div className="space-y-4">
+    {mode !== "compact" && <div><h2 className="text-xl font-semibold">Sign in to Collato</h2><p className="mt-2 text-sm leading-7 text-base-content/60">Use your invited email to join your team, or get started with your own organization.</p></div>}
+    <form onSubmit={signIn} className="space-y-3"><label className="block text-sm font-medium">Email<input type="email" autoComplete="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} className="input input-bordered mt-2 w-full" placeholder="you@company.com" disabled={busy} /></label><button className="btn btn-primary w-full" disabled={busy || !email.trim()}>{busy ? "Sending link…" : "Email me a sign-in link"}</button></form>
+    {status && <p role="status" className="notice-success text-sm leading-6">{status}</p>}{error && <p role="alert" className="text-sm leading-6 text-error">{error}</p>}
+  </div>;
 }
-

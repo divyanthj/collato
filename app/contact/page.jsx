@@ -9,15 +9,15 @@ export const metadata = {
 
 export default function ContactPage() {
   return (
-    <main className="min-h-screen px-4 py-8 lg:px-6">
-      <section className="mx-auto max-w-4xl">
-        <div className="glass-panel rounded-[2rem] p-8 lg:p-10">
+    <main className="min-h-screen px-5 py-10 sm:py-14">
+      <section className="mx-auto max-w-2xl">
+        <div className="simple-panel p-6 sm:p-8">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="section-kicker">Contact</p>
-              <h1 className="mt-2 text-4xl font-semibold text-neutral lg:text-5xl">Get in touch</h1>
+              <h1 className="mt-2 text-3xl font-semibold text-neutral">Get in touch</h1>
               <p className="mt-4 max-w-2xl text-sm leading-7 text-base-content/72">
-                Send a message and we will get back to you as soon as possible.
+                Need help joining your team, recording an update, or finding your workspace? Tell us what happened and we’ll help. Please leave out passwords and private project details.
               </p>
             </div>
             <Link href="/" className="btn btn-outline btn-sm">
@@ -25,7 +25,7 @@ export default function ContactPage() {
             </Link>
           </div>
 
-          <div className="mt-8 rounded-[1.5rem] bg-base-100 p-6">
+          <div className="mt-7">
             <ContactForm />
           </div>
         </div>

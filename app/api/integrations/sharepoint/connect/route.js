@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getAuthorizedWorkspace } from "@/lib/data";
+import { getAuthorizedOwnerWorkspace } from "@/lib/data";
 import { buildSharePointConnectUrl, buildSharePointState } from "@/lib/sharepoint";
 
 export const GET = auth(async (request) => {
@@ -15,7 +15,7 @@ export const GET = auth(async (request) => {
       return NextResponse.json({ error: "Missing workspaceSlug" }, { status: 400 });
     }
 
-    const workspace = await getAuthorizedWorkspace(workspaceSlug, request.auth.user.email);
+    const workspace = await getAuthorizedOwnerWorkspace(workspaceSlug, request.auth.user.email);
     if (!workspace) {
       return NextResponse.json({ error: "You do not have access to this workspace" }, { status: 403 });
     }

@@ -15,7 +15,7 @@ export const GET = auth(async (request, { params }) => {
   const db = await getDatabase();
   const report = await db.collection("workspace_reports").findOne({ _id: new ObjectId(params.id) });
   const data = report && await getWorkspaceDetailData(report.workspaceSlug, email);
-  if (!data) return NextResponse.json({ error: "Report unavailable" }, { status: 403 });
+  if (!data?.permissions.canManageWorkspaceMembers) return NextResponse.json({ error: "Report unavailable" }, { status: 403 });
   if (!await canReadSavedReport(report, data)) return NextResponse.json({ error: "Report source access has changed" }, { status: 403 });
   const format = new URL(request.url).searchParams.get("format");
   if (!["pdf", "docx"].includes(format)) return NextResponse.json({ error: "Choose PDF or DOCX" }, { status: 400 });

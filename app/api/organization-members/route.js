@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { addOrganizationMember, removeOrganizationMember } from "@/lib/data";
+import { addOrganizationMember, removeOrganizationMember, updateOrganizationMemberRole } from "@/lib/data";
 import { isResendConfigured, sendOrganizationInviteEmail } from "@/lib/resend";
 export const POST = auth(async (request) => {
     if (!request.auth?.user?.email) {
@@ -84,4 +84,19 @@ export const DELETE = auth(async (request) => {
                 : 400;
         return NextResponse.json({ error: message }, { status });
     }
+});
+
+export const PATCH = auth(async request => {
+  if (!request.auth?.user?.email) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await request.json().catch(() => ({}));
+  try {
+    const organization = await updateOrganizationMemberRole({
+      organizationSlug: String(body.organizationSlug || ""), memberEmail: String(body.memberEmail || ""), role: body.role,
+      requesterEmail: request.auth.user.email, requesterName: request.auth.user.name || ""
+    });
+    return NextResponse.json(organization);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not change role";
+    return NextResponse.json({ error: message }, { status: message.startsWith("Only organization owners") ? 403 : message.endsWith("not found") ? 404 : 400 });
+  }
 });

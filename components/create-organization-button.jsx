@@ -13,6 +13,7 @@ export function CreateOrganizationButton({
 }) {
   const router = useRouter();
   const [seats, setSeats] = useState(1);
+  const [organizationName, setOrganizationName] = useState(suggestedOrganizationName);
   const [error, setError] = useState(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
@@ -46,7 +47,7 @@ export function CreateOrganizationButton({
       const response = await fetch("/api/onboarding/create-organization", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: suggestedOrganizationName })
+        body: JSON.stringify({ name: organizationName.trim() || suggestedOrganizationName })
       });
 
       const result = await readResponsePayload(response);
@@ -54,7 +55,7 @@ export function CreateOrganizationButton({
         if (result?.code === "NO_ACTIVE_SUBSCRIPTION") {
           stage = "checkout";
           trackDatafastGoal("checkout_started", { source: "create_organization", interval: "month", quantity: normalizedSeats });
-          const checkoutOrgName = encodeURIComponent(suggestedOrganizationName);
+          const checkoutOrgName = encodeURIComponent(organizationName.trim() || suggestedOrganizationName);
           const checkoutReturnTo = `/dashboard?postCheckoutCreateOrg=1&postCheckoutOrgName=${checkoutOrgName}`;
           const checkoutResponse = await fetch("/api/billing/checkout", {
             method: "POST",
@@ -115,8 +116,8 @@ export function CreateOrganizationButton({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-accent" onClick={() => setIsDialogOpen(true)} disabled={isPending || isOpeningPortal}>
-          {isPending ? "Opening payment..." : "Create my organization"}
+        <button type="button" className="btn btn-primary" onClick={() => setIsDialogOpen(true)} disabled={isPending || isOpeningPortal}>
+          {isPending ? "Opening payment..." : "Create organization"}
         </button>
         <button type="button" className="btn btn-outline" onClick={handleManageBilling} disabled={isPending || isOpeningPortal}>
           {isOpeningPortal ? "Opening billing..." : "Manage billing"}
@@ -133,6 +134,7 @@ export function CreateOrganizationButton({
               Checkout account: <span className="font-semibold text-base-content">{currentUserEmail || "Signed-in email"}</span>
             </p>
 
+            <label className="form-control mt-4"><span className="label-text mb-2">Organization name</span><input type="text" className="input input-bordered" value={organizationName} onChange={event => setOrganizationName(event.target.value)} maxLength={160} required disabled={isPending} /></label>
             <label className="form-control mt-4">
               <div className="label">
                 <span className="label-text">Seats</span>
@@ -156,9 +158,9 @@ export function CreateOrganizationButton({
               </button>
               <button
                 type="button"
-                className="btn btn-accent"
+                className="btn btn-primary"
                 onClick={handleConfirm}
-                disabled={isPending || normalizedSeats < 1}
+                disabled={isPending || normalizedSeats < 1 || !organizationName.trim()}
               >
                 {isPending ? "Redirecting to payment..." : "Continue"}
               </button>

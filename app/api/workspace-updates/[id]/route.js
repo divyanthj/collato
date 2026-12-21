@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getAuthorizedWorkspace, isOrganizationOwner, updateWorkspaceUpdateActionState, updateWorkspaceUpdateAiPrivacy } from "@/lib/data";
+import { getAuthorizedKnowledgeWorkspace, isOrganizationOwner, updateWorkspaceUpdateActionState, updateWorkspaceUpdateAiPrivacy } from "@/lib/data";
 
 const ACTION_ITEM_STATES = new Set(["active", "hidden", "suppressed", "archived"]);
 
@@ -21,7 +21,7 @@ export const PATCH = auth(async (request, context) => {
     return NextResponse.json({ error: "Missing or invalid fields" }, { status: 400 });
   }
 
-  const workspace = await getAuthorizedWorkspace(workspaceSlug, request.auth.user.email);
+  const workspace = await getAuthorizedKnowledgeWorkspace(workspaceSlug, request.auth.user.email);
   if (!workspace) {
     return NextResponse.json({ error: "You do not have access to this workspace" }, { status: 403 });
   }

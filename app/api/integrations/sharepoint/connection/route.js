@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { disconnectSharePointConnection, getActiveSharePointConnection } from "@/lib/data";
+import { disconnectSharePointConnection, getActiveSharePointConnection, getAuthorizedOwnerWorkspace } from "@/lib/data";
 import { summarizeSharePointConnection } from "@/lib/sharepoint-connection";
 
 export const GET = auth(async (request) => {
@@ -15,6 +15,7 @@ export const GET = auth(async (request) => {
       return NextResponse.json({ error: "Missing workspaceSlug" }, { status: 400 });
     }
 
+    if (!await getAuthorizedOwnerWorkspace(workspaceSlug, request.auth.user.email)) return NextResponse.json({ error: "Only organization owners can manage connections" }, { status: 403 });
     const connection = await getActiveSharePointConnection({
       workspaceSlug,
       userEmail: request.auth.user.email
@@ -43,6 +44,7 @@ export const DELETE = auth(async (request) => {
       return NextResponse.json({ error: "Missing workspaceSlug" }, { status: 400 });
     }
 
+    if (!await getAuthorizedOwnerWorkspace(workspaceSlug, request.auth.user.email)) return NextResponse.json({ error: "Only organization owners can manage connections" }, { status: 403 });
     await disconnectSharePointConnection({
       workspaceSlug,
       userEmail: request.auth.user.email

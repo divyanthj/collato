@@ -1,14 +1,14 @@
 const appConfig = {
   appName: "Collato.io",
   appDescription:
-    "Create a workspace, capture project context and updates, then turn them into clear progress-ready reports with grounded AI help.",
+    "Speak. Done. Collato helps teams gathering data from the field turn casual voice updates into shared knowledge, with a vision for automatic reports, answers, and progress.",
   domainName: "collato.io",
   brand: {
-    tagline: "Create a workspace and turn raw project signals into a clear progress summary.",
-    heroKicker: "Create a workspace and turn raw project signals into a clear progress summary.",
-    heroHeadline: "Turn scattered project signals into one shared operating memory and a report-ready summary.",
+    tagline: "Speak. Done.",
+    heroKicker: "Our goal for field operations",
+    heroHeadline: "Cut your operational expenses by 90%.",
     heroBody:
-      "Collato.io brings files, field updates, team decisions, and grounded AI answers into one workspace so your team can move from scattered inputs to a usable progress summary without rebuilding context each time.",
+      "For teams constantly gathering data from the field. Speak an update; build shared knowledge today and a foundation for automatic reports, answers, and progress.",
   },
   resend: {
     fromNoReply: "Collato.io <hello@resend.collato.io>",

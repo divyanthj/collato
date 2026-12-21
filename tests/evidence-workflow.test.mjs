@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { ObjectId } from "mongodb";
 import PDFDocument from "pdfkit";
 import * as docx from "docx";
+import { createHash } from "node:crypto";
 
 const source = path => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const load = async path => import(`data:text/javascript;base64,${Buffer.from(await source(path)).toString("base64")}`);
@@ -17,6 +18,7 @@ async function module(path, mocks) {
   const context = vm.createContext({ console, Date, Buffer, Response, URL });
   const mod = new vm.SourceTextModule(await source(path), { context });
   await mod.link(specifier => {
+    if (specifier === "node:crypto") return new vm.SyntheticModule(["createHash"], function () { this.setExport("createHash", createHash); }, { context });
     assert.ok(mocks[specifier], `Missing mock: ${specifier}`);
     return new vm.SyntheticModule(Object.keys(mocks[specifier]), function () { for (const [key, value] of Object.entries(mocks[specifier])) this.setExport(key, value); }, { context });
   });
@@ -111,7 +113,7 @@ test("report context excludes outside-period and AI-private evidence and marks u
 test("exports produce actual PDF and DOCX bytes from saved server content", async () => {
   const api = await module("app/api/workspace-reports/[id]/export/route.js", {
     mongodb: { ObjectId }, "next/server": { NextResponse: json }, "@/auth": { auth: handler => handler },
-    "@/lib/data": { getWorkspaceDetailData: async () => workspaceData }, "@/lib/mongodb": { getDatabase: async () => ({ collection: () => ({ findOne: async () => ({ ...draft, workspaceSlug: "sample", state: "draft" }) }) }) },
+    "@/lib/data": { getWorkspaceDetailData: async () => ({ ...workspaceData, permissions: { canManageWorkspaceMembers: true } }) }, "@/lib/mongodb": { getDatabase: async () => ({ collection: () => ({ findOne: async () => ({ ...draft, workspaceSlug: "sample", state: "draft" }) }) }) },
     "@/lib/workspace-reports": { canReadSavedReport: async () => true, reportSections: report => [{ title: "Overview", text: report.overview }] }, pdfkit: { default: PDFDocument }, docx
   });
   for (const format of ["pdf", "docx"]) {
@@ -139,15 +141,19 @@ test("both generation templates consume the actual dated context and persist a r
     mongodb: { ObjectId }, "@/lib/mongodb": { getDatabase: async () => ({ collection: () => ({ insertOne: async () => ({ insertedId: new ObjectId() }) }) }) },
     "@/lib/report-citations": citations, "@/lib/report-html": html, "@/lib/client-report-validation": validation
   });
-  const api = await module("app/api/ai/workspace-report/route.js", {
-    "next/server": { NextResponse: json }, "@/auth": { auth: handler => handler },
-    "@/lib/data": { getAuthorizedWorkspace: async () => workspaceData.workspace, getWorkspaceProgressReportContext: contextModule.namespace.getWorkspaceProgressReportContext },
+  const generation = await module("lib/report-generation.js", {
+    "@/lib/data": { getAuthorizedOwnerWorkspace: async () => workspaceData.workspace, getWorkspaceProgressReportContext: contextModule.namespace.getWorkspaceProgressReportContext },
     "@/lib/openai": { openai: { responses: { create: async input => {
       assert.match(input.input[1].content[0].text, /2026-10-01/);
       const monthly = input.text.format.name.includes("monthly");
       return { output_text: JSON.stringify(monthly ? { overview: "No evidence in period.", reportDate: "Unknown", preparedBy: "Unknown", reportNo: "Unknown", monthOf: "Unknown", projectAssociate: "Unknown", statusSummary: [], queryContacts: [], generalInstructions: [], projectOverviewRows: [], otherInfoRows: [], sourceHighlights: [] } : draft) };
     } } } }, "@/lib/ai-models": { textModelOptions: () => ({ model: "gpt-6.1-sol" }) },
     "@/lib/evidence-utils": evidence, "@/lib/workspace-reports": reports, "@/lib/report-templates": templates
+  });
+  const api = await module("app/api/ai/workspace-report/route.js", {
+    "next/server": { NextResponse: json }, "@/auth": { auth: handler => handler },
+    "@/lib/data": { getAuthorizedOwnerWorkspace: async () => workspaceData.workspace },
+    "@/lib/report-generation": { generateWorkspaceReport: generation.generateWorkspaceReport }
   });
   for (const templateId of ["default-progress", "collato-monthly-report"]) {
     const result = await api.POST(request({ workspaceSlug: "sample", templateId, periodStart: "2026-10-01", periodEnd: "2026-10-05", reportDate: "2026-10-05" }));

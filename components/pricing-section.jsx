@@ -103,8 +103,8 @@ export function PricingSection({ pricing, isAuthenticated }) {
                     key={plan.key}
                     className={`flex flex-col rounded-[1.7rem] border p-6 ${
                       isAnnual
-                        ? "border-secondary/65 bg-[linear-gradient(160deg,rgba(9,18,34,0.98),rgba(7,13,26,0.94))] shadow-soft"
-                        : "border-white/10 bg-white/[0.03]"
+                        ? "border-primary/30 bg-base-200"
+                        : "border-base-300 bg-base-100"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-4">
@@ -129,7 +129,7 @@ export function PricingSection({ pricing, isAuthenticated }) {
                       {isAnnual ? `Only ${plan.monthlyEquivalentLabel}` : <span className="invisible">placeholder</span>}
                     </div>
 
-                    <div className="mt-6 rounded-[1.2rem] border border-white/8 bg-black/20 p-4">
+                    <div className="mt-6 rounded-[1.2rem] border border-base-300 bg-white p-4">
                       <div className="text-xs uppercase tracking-[0.2em] text-base-content/56">Estimated total</div>
                       <div className="mt-2 text-lg font-semibold text-neutral">
                         ${total} for {validatedQuantity} member{validatedQuantity === 1 ? "" : "s"} / {plan.interval === "year" ? "year" : "month"}

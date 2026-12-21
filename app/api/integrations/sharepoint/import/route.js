@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getAuthorizedWorkspace, getWorkspaceDetailData, saveWorkspaceFile } from "@/lib/data";
+import { getAuthorizedOwnerWorkspace, getWorkspaceDetailData, saveWorkspaceFile } from "@/lib/data";
 import { buildKnowledgeText, extractKnowledgeFromFile } from "@/lib/file-ingestion";
 import { uploadWorkspaceFileToBlob } from "@/lib/file-storage";
 import {
@@ -64,7 +64,7 @@ export const POST = auth(async (request) => {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    const workspace = await getAuthorizedWorkspace(workspaceSlug, request.auth.user.email);
+    const workspace = await getAuthorizedOwnerWorkspace(workspaceSlug, request.auth.user.email);
     if (!workspace) {
       return NextResponse.json({ error: "You do not have access to this workspace" }, { status: 403 });
     }

@@ -1,139 +1,41 @@
 "use client";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertBanner } from "@/components/alert-banner";
 import { readResponsePayload } from "@/lib/client-api";
 import { trackDatafastGoal } from "@/lib/client-analytics";
-export function WorkspaceMemberManager({ workspace, canManageMembers, organizationMembers }) {
-    const router = useRouter();
-    const [selectedMemberEmail, setSelectedMemberEmail] = useState("");
-    const [error, setError] = useState(null);
-    const [isSaving, startSaving] = useTransition();
-    const currentMembers = useMemo(() => workspace.currentMembers ?? workspace.members ?? [], [workspace.currentMembers, workspace.members]);
-    const availableOrganizationMembers = useMemo(() => {
-        const currentWorkspaceMemberEmails = new Set(currentMembers.map((member) => member.email));
-        return (organizationMembers ?? [])
-            .filter((member) => (member.status === "active" || member.status === "invited") && !currentWorkspaceMemberEmails.has(member.email))
-            .sort((a, b) => {
-            const first = (a.name || a.email).toLowerCase();
-            const second = (b.name || b.email).toLowerCase();
-            return first.localeCompare(second);
-        });
-    }, [organizationMembers, currentMembers]);
-    useEffect(() => {
-        if (availableOrganizationMembers.length === 0) {
-            setSelectedMemberEmail("");
-            return;
-        }
-        const nextSelectedEmail = availableOrganizationMembers.some((member) => member.email === selectedMemberEmail)
-            ? selectedMemberEmail
-            : availableOrganizationMembers[0].email;
-        setSelectedMemberEmail(nextSelectedEmail);
-    }, [availableOrganizationMembers, selectedMemberEmail]);
-    const formatDate = (value) => value ? new Date(value).toLocaleDateString() : "Unknown";
 
-    const handleAddMember = () => {
-        setError(null);
-        startSaving(async () => {
-            try {
-                const response = await fetch("/api/workspace-members", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        workspaceSlug: workspace.slug,
-                        memberEmail: selectedMemberEmail
-                    })
-                });
-                const result = await readResponsePayload(response);
-                if (!response.ok) {
-                    throw new Error(result.error ?? "Could not add member");
-                }
-                trackDatafastGoal("member_invited", { scope: "workspace", role: "member" });
-                if (result.inviteEmailWarning) trackDatafastGoal("invite_delivery_failed", { scope: "workspace", stage: "invite" });
-                router.refresh();
-            }
-            catch (addError) {
-                trackDatafastGoal("invite_action_failed", { scope: "workspace", action: "create", stage: "invite" });
-                setError(addError instanceof Error ? addError.message : "Could not add member");
-            }
-        });
-    };
-    const handleRemoveMember = (memberEmailToRemove) => {
-        setError(null);
-        startSaving(async () => {
-            try {
-                const response = await fetch("/api/workspace-members", {
-                    method: "DELETE",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        workspaceSlug: workspace.slug,
-                        memberEmail: memberEmailToRemove
-                    })
-                });
-                const result = await readResponsePayload(response);
-                if (!response.ok) {
-                    throw new Error(result.error ?? "Could not remove member");
-                }
-                trackDatafastGoal("member_removed", { scope: "workspace" });
-                router.refresh();
-            }
-            catch (removeError) {
-                trackDatafastGoal("member_action_failed", { scope: "workspace", action: "remove" });
-                setError(removeError instanceof Error ? removeError.message : "Could not remove member");
-            }
-        });
-    };
-    return (<div className="rounded-[1.5rem] bg-base-100 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="text-sm font-semibold text-neutral">Manage workspace members</div>
-          <p className="mt-2 text-sm leading-6 text-base-content/65">
-            Pick members from the parent organization to add them into this workspace. Organization owners and workspace owners/admins can manage membership.
-          </p>
-        </div>
-        <div className={`badge ${canManageMembers ? "badge-success" : "badge-warning"}`}>{canManageMembers ? "Access enabled" : "Access limited"}</div>
-      </div>
+export function WorkspaceMemberManager({ workspace, canManageMembers, organizationMembers = [] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const members = useMemo(() => workspace.currentMembers ?? workspace.members ?? [], [workspace.currentMembers, workspace.members]);
+  const available = useMemo(() => organizationMembers.filter(member => (member.status === "active" || member.status === "invited") && !members.some(current => current.email === member.email)), [organizationMembers, members]);
+  if (!canManageMembers) return null;
 
-      <div className="mt-4 space-y-3">
-        {currentMembers.map((member) => (<div key={`${member.email}-${member.status}`} className="rounded-[1.25rem] border border-base-300 bg-base-50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="font-semibold text-neutral">{member.name || member.email}</div>
-                {member.name ? <div className="text-xs text-base-content/60">{member.email}</div> : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="badge badge-outline">{member.role}</span>
-                <span className="badge badge-outline">{member.status}</span>
-                {member.role !== "owner" ? (<button type="button" className="btn btn-ghost btn-xs text-error" onClick={() => handleRemoveMember(member.email)} disabled={!canManageMembers || isSaving}>
-                    Remove
-                  </button>) : null}
-              </div>
-            </div>
-            <div className="mt-2 text-xs text-base-content/55">
-              {member.joinedAt ? `Joined ${formatDate(member.joinedAt)}` : member.invitedAt ? `Invited ${formatDate(member.invitedAt)}` : "No membership timestamp yet"}
-            </div>
-          </div>))}
-      </div>
+  async function change(method, memberEmail, role) {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/workspace-members", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspaceSlug: workspace.slug, memberEmail, ...(role ? { role } : {}) }) });
+      const result = await readResponsePayload(response);
+      if (!response.ok) throw new Error(result.error || "Could not update workspace access.");
+      if (method === "POST") {
+        trackDatafastGoal("member_invited", { scope: "workspace", role: "member" });
+        setMessage(result.inviteEmailWarning ? `Person added. Email delivery failed: ${result.inviteEmailWarning}` : "Person added to this workspace.");
+      } else if (method === "DELETE") {
+        trackDatafastGoal("member_removed", { scope: "workspace" }); setMessage("Person removed from this workspace.");
+      } else setMessage("Role updated.");
+      router.refresh();
+    } catch (error) { setError(error.message); }
+    finally { setBusy(false); }
+  }
 
-      <div className="mt-4 flex flex-wrap gap-3">
-        <select className="select select-bordered flex-1 min-w-[220px]" value={selectedMemberEmail} onChange={(event) => setSelectedMemberEmail(event.target.value)} disabled={!canManageMembers || availableOrganizationMembers.length === 0}>
-          {availableOrganizationMembers.length > 0 ? (availableOrganizationMembers.map((member) => (<option key={member.email} value={member.email}>
-                {member.name ? `${member.name} (${member.email})` : member.email}
-              </option>))) : (<option value="">No available organization members</option>)}
-        </select>
-        <button type="button" className="btn btn-primary" onClick={handleAddMember} disabled={!canManageMembers || isSaving || !selectedMemberEmail}>
-          {isSaving ? "Adding..." : "Add member"}
-        </button>
-      </div>
-      {availableOrganizationMembers.length === 0 ? (<p className="mt-3 text-xs text-base-content/55">
-          All current organization members are already part of this workspace.
-        </p>) : null}
-
-      {error ? <AlertBanner tone="error" className="mt-4">{error}</AlertBanner> : null}
-    </div>);
+  return <section aria-label="Workspace people"><h2 className="text-lg font-semibold">Workspace people</h2><p className="mt-2 text-sm leading-6 text-base-content/60">Choose who can contribute here and who can read its knowledge.</p>
+    <ul className="mt-4 divide-y divide-base-300">{members.map(member => {
+      const orgAdmin = organizationMembers.some(person => person.email === member.email && person.role === "admin" && person.status === "active");
+      return <li key={member.email} className="flex flex-wrap items-center justify-between gap-3 py-4"><div className="min-w-0"><p className="break-all text-sm font-medium">{member.name || member.email}</p>{member.name && <p className="mt-1 break-all text-xs text-base-content/50">{member.email}</p>}<p className="mt-1 text-xs text-base-content/50">{member.status === "invited" ? "Invited" : "Active"}</p></div><div className="flex items-center gap-2">{member.role === "owner" ? <span className="text-sm text-base-content/60">Owner</span> : <>{orgAdmin ? <span className="text-xs text-base-content/60">Organization admin</span> : <select aria-label={`Workspace role for ${member.email}`} className="select select-bordered select-sm" value={member.role === "admin" ? "admin" : "member"} disabled={busy || member.status !== "active"} onChange={event => change("PATCH", member.email, event.target.value)}><option value="member">Contributor</option><option value="admin">Admin</option></select>}<button type="button" className="btn btn-ghost btn-sm text-base-content/55" disabled={busy} onClick={() => change("DELETE", member.email)}>Remove</button></>}</div></li>;
+    })}</ul>
+    {available.length > 0 ? <form className="mt-5 flex flex-wrap gap-3" onSubmit={event => { event.preventDefault(); change("POST", new FormData(event.currentTarget).get("memberEmail")); }}><label className="min-w-0 flex-1"><span className="sr-only">Organization person to add</span><select name="memberEmail" className="select select-bordered w-full" disabled={busy}>{available.map(member => <option key={member.email} value={member.email}>{member.name || member.email}</option>)}</select></label><button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Add person"}</button></form> : <p className="mt-4 text-xs text-base-content/50">Invite people to the organization to add them here.</p>}
+    {error && <p role="alert" className="mt-4 text-sm text-error">{error}</p>}{message && <p role="status" className="mt-4 text-sm">{message}</p>}
+  </section>;
 }
-

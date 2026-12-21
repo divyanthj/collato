@@ -1,28 +1,16 @@
-import Section1 from "./sections/Section1";
-import Section2 from "./sections/Section2";
-import Section3 from "./sections/Section3";
-import Section4 from "./sections/Section4";
-import Section5 from "./sections/Section5";
-import Section6 from "./sections/Section6";
-import Section7 from "./sections/Section7";
-import Section8 from "./sections/Section8";
+import Link from "next/link";
+
+const sections = [
+  { id: "give-an-update", title: "Give an update", paragraphs: ["Open Collato and tap the record button. Allow microphone access, then say what happened. Stop when you’re done and add photos if they help. You can also send photos without recording.", "You can also send photos without recording, or use the optional text field. For a photo or text update, tap Send update. Keep the page open until Collato confirms it has saved your update."] },
+  { id: "where-it-goes", title: "How Collato finds the workspace", paragraphs: ["You can belong to several organizations or workspaces. You don’t need to pick one before recording. Mention the project, team, location or work you’re talking about so Collato has useful context.", "Collato considers only workspaces you’re allowed to contribute to. When the destination is clear, it saves there automatically. If it’s unsure, choose the right workspace from a short list. It won’t post the same update across all your organizations.", "If organizing fails, your submitted update is kept so you can choose a destination or retry. Don’t resend a saved update unless you mean to create another one."] },
+  { id: "join-your-team", title: "Join your team", paragraphs: ["Sign in with the email address your owner invited. Accept your organization and workspace invitations when they appear. If you can’t see a place to give updates, ask the owner to add you to a workspace.", "Contributors don’t need to set up their own organization or subscription to join an invited team. If you signed in with the wrong email, sign out and use your invited account."] },
+  { id: "roles", title: "Who can do what", paragraphs: ["Contributors give updates through voice and photos. Their everyday screen stays focused on that one job.", "Admins give updates and read the knowledge base in their assigned workspaces. They can check original sources and review AI interpretations.", "Owners do all of the above, and create organizations and workspaces, invite people, assign admins, and manage billing. Adding someone to an organization doesn’t automatically add them to every workspace."] },
+  { id: "knowledge", title: "Your team’s knowledge", paragraphs: ["Owners and admins can open Knowledge to search workspace updates and reference files. Open an item to read the original or download its source. The source stays available when an AI interpretation is edited.", "AI can make mistakes. Check important details against the original. New interpretations can be reviewed and corrected in Knowledge. Owners control which individual sources are excluded from AI.", "Owners can also import reference documents from SharePoint. The Microsoft connection is separate from signing in to Collato."] },
+  { id: "owner-setup", title: "Set up a team as an owner", paragraphs: ["Create your organization, then create a workspace for each project or team. Give each workspace a distinct name and a short description to help Collato route updates accurately.", "Invite people to your organization and add them to the workspaces they need. Choose Admin for people who need to read knowledge; keep other people as contributors. You can change roles later in People."] },
+  { id: "billing", title: "Plans and billing", paragraphs: ["Subscription pricing and seats are unchanged. Owners choose monthly or annual billing and manage the organization’s plan under Plan and billing in organization settings.", "If an organization’s plan needs attention, its owner can restore access there. An invited contributor should ask the owner for help rather than start a separate subscription."] },
+  { id: "troubleshooting", title: "If something isn’t working", paragraphs: ["Can’t record? Check microphone permission and use a browser that supports recording, or use photos and the optional text field.", "Wrong workspace suggestion? Choose the correct destination before the update is filed. Include the project’s name or location in future updates to make it easier to recognize.", "Missing invitation or access? Check the email you signed in with, then ask the owner to confirm your organization and workspace membership.", "No sign-in email? Check spam and try again with the same email. Contact us if the problem continues, and avoid including passwords or private project information in your message."] }
+];
 
 export default function HelpPage() {
-  return (
-    <div>
-      <div className="mb-8 rounded-2xl border border-primary/20 bg-primary/5 p-4 text-sm leading-7 text-base-content/80">
-        <strong>How to use this guide:</strong> start with Getting Started and Workspace Setup, then move to Updates,
-        AI, and Billing once your team is live.
-      </div>
-
-      <Section1 id="getting-started" />
-      <Section2 id="workspace-setup" />
-      <Section3 id="member-access" />
-      <Section4 id="knowledge-management" />
-      <Section5 id="updates-tasks" />
-      <Section6 id="ai-best-practices" />
-      <Section7 id="billing-seats" />
-      <Section8 id="troubleshooting" />
-    </div>
-  );
+  return <><nav aria-label="Help topics" className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-primary">{sections.map(section => <a key={section.id} href={`#${section.id}`} className="underline-offset-4 hover:underline">{section.title}</a>)}</nav>{sections.map(section => <section key={section.id} id={section.id} className="simple-panel scroll-mt-6 p-6 sm:p-7"><h2 className="text-xl font-semibold">{section.title}</h2><div className="mt-4 space-y-3 text-sm leading-7 text-base-content/65">{section.paragraphs.map(paragraph => <p key={paragraph}>{paragraph}</p>)}</div></section>)}<p className="pt-3 text-sm text-base-content/60">Still need a hand? <Link href="/contact" className="link text-primary">Send us a message.</Link></p></>;
 }

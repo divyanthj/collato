@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getAuthorizedWorkspace, updateWorkspaceTask } from "@/lib/data";
+import { getAuthorizedOwnerWorkspace, updateWorkspaceTask } from "@/lib/data";
 const ALLOWED_STATUSES = ["open", "in_progress", "done"];
 export async function PATCH(request, context) {
     const session = await auth();
@@ -12,7 +12,7 @@ export async function PATCH(request, context) {
     if (!workspaceSlug) {
         return NextResponse.json({ error: "Workspace slug is required" }, { status: 400 });
     }
-    const workspace = await getAuthorizedWorkspace(workspaceSlug, session.user.email);
+    const workspace = await getAuthorizedOwnerWorkspace(workspaceSlug, session.user.email);
     if (!workspace) {
         return NextResponse.json({ error: "You do not have access to this workspace" }, { status: 403 });
     }
