@@ -89,12 +89,14 @@ try {
   await start(process.env.MONGOD_BIN || "mongod", ["--dbpath", directory, "--bind_ip", host, "--port", String(dbPort), "--wiredTigerCacheSizeGB", "0.25", "--nounixsocket"], process.env);
   mongo = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
   await mongo.connect();
-  const db = mongo.db("collato");
+  const trial = process.argv.includes("--trial");
+  const db = mongo.db(trial ? "collato_mcp_trial" : "collato");
   model.listen(0, host);
   await once(model, "listening");
   const appPort = await port();
   const local = `http://${host}:${appPort}`;
   await start(process.execPath, ["--import", "./scripts/tests/local-channel-transport.mjs", "node_modules/next/dist/bin/next", "start", "-H", host, "-p", String(appPort)], {
+    ...(trial && { VERCEL_ENV: "preview", COLLATO_MCP_TRIAL: "1" }),
     PATH: process.env.PATH, HOME: process.env.HOME, MONGODB_URI: uri, AUTH_SECRET: authSecret,
     MCP_BASE_URL: publicOrigin, AUTH_URL: local, NEXTAUTH_URL: local, CRON_SECRET: secret(),
     OWNER_FREE_SEATS_JSON: JSON.stringify({ "alice@example.test": 3 }),
@@ -397,6 +399,10 @@ try {
   await request("/oauth/revoke", { method: "POST", body: new URLSearchParams({ client_id, token: access_token }) });
   assert.equal((await request("/api/mcp", { method: "POST", headers: { authorization: "Bearer " + access_token } })).status, 401);
   console.log("Corrections, stale writes, clarification, AI exclusions and revocation passed.");
+  if (trial) {
+    assert.deepEqual(await mongo.db("collato").listCollections().toArray(), []);
+    console.log("The trial left the primary database untouched.");
+  }
 } finally {
   await Promise.allSettled(clients.map(client => client.close()));
   await mongo?.close();

@@ -17,9 +17,10 @@ Milestone 4 adds a searchable personal Kanban board and save receipts in chat. Y
 | Setting | Value |
 | --- | --- |
 | `MCP_BASE_URL` | Exact public HTTPS origin with no path, for example `https://preview.example.com`. Required on production builds. Development can use loopback HTTP. |
+| `COLLATO_MCP_TRIAL` | Set to `1` **only on the trial branch in Vercel Preview** to select the separate `collato_mcp_trial` database on the configured cluster. All app reads and writes use it, including authentication and automation. Use a dedicated database credential where possible. Leave unset in production. |
 | `AUTH_URL`, `NEXTAUTH_URL` | Same public origin, including any port. |
 | `AUTH_SECRET` | Stable, high-entropy secret for Auth.js and signed client registrations. Rotating it requires a new registration. |
-| `MONGODB_URI` | Existing Collato MongoDB configuration. The app uses the `collato` database. Allow creation of the expiry index on `mcp_oauth_grants`. |
+| `MONGODB_URI` | Existing Collato MongoDB configuration. The default database is `collato`. Trial mode uses `collato_mcp_trial`. Allow creation of the expiry index on `mcp_oauth_grants`. |
 | `OPENAI_API_KEY` | Collato's server-side key for task and event interpretation. Model selection stays in `lib/ai-models.js`. |
 | `CRON_SECRET` | Existing automation worker secret. Keep the [worker schedule](ai-automation.md) active so retries and interrupted jobs recover. On previews without cron, use the documented local worker or a scheduler for the preview only. |
 
@@ -94,6 +95,7 @@ node --experimental-vm-modules --test scripts/tests/*.test.cjs tests/*.test.mjs
 npm run lint
 npm run build
 node scripts/verify-chatgpt-mcp.mjs
+node scripts/verify-chatgpt-mcp.mjs --trial
 ```
 
-The build requires the usual app environment. The integration check requires a local `mongod` executable on PATH or in `MONGOD_BIN`. It starts its own disposable loopback database, local Next server, Auth.js test sessions and simulated model endpoint. It exercises discovery, registration, consent, real MCP SDK calls, card creation and movement, receipt isolation across revisions and users, project filters, dated events, measurement corrections, dashboard resources, cross-account denial, retry deduplication, corrections, review approval, AI exclusion and revocation. It also checks a second OAuth client, message linking and disconnection, signed webhook deliveries, import behavior and report isolation. Provider replies use a loopback test server. It does not contact real assistants, messaging services or a live model.
+The build requires the usual app environment. The integration check requires a local `mongod` executable on PATH or in `MONGOD_BIN`. It starts its own disposable loopback database, local Next server, Auth.js test sessions and simulated model endpoint. It exercises discovery, registration, consent, real MCP SDK calls, card creation and movement, receipt isolation across revisions and users, project filters, dated events, measurement corrections, dashboard resources, cross-account denial, retry deduplication, corrections, review approval, AI exclusion and revocation. It also checks a second OAuth client, message linking and disconnection, signed webhook deliveries, import behavior and report isolation. The `--trial` run also verifies that the default database has no collections after the workflow. Provider replies use a loopback test server. It does not contact real assistants, messaging services or a live model.
