@@ -40,7 +40,7 @@ const ownerJob = { _id: hash("synthetic-owner-instruction"), workspaceSlug: work
 const result = await harness.executeAssistantJob(ownerJob, { assertLease: async () => {} });
 assert.equal(store.rowsFor("automation_artifacts").length, 1);
 assert.ok(result.effects.some(effect => effect.kind === "artifact_created"));
-const processor = await loadModule("lib/automation-tasks.js", { "node:crypto": crypto, mongodb: { ObjectId }, "@/lib/mongodb": { getDatabase: async () => store.db }, "@/lib/data": data, "@/lib/openai": { openai }, "@/lib/ai-models": model });
+const processor = await loadModule("lib/automation-tasks.js", { "@/lib/mcp/events": await loadModule("lib/mcp/events.js", {}), "node:crypto": crypto, mongodb: { ObjectId }, "@/lib/mongodb": { getDatabase: async () => store.db }, "@/lib/data": data, "@/lib/openai": { openai }, "@/lib/ai-models": model });
 async function capture(text, seed) {
   const id = hash(seed), now = new Date();
   store.rowsFor("update_captures").push({ _id: id, workspaceSlug: workspace.slug, committedWorkspaceSlug: workspace.slug, status: "saved", text, images: [], createdBy: memberEmail, createdAt: now });

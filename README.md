@@ -68,4 +68,4 @@ The Auth.js magic-link email is also sent through that helper, so the same verif
 
 ## ChatGPT integration
 
-[Connect a private board to ChatGPT](docs/chatgpt-mcp.md) to save a selected update, check progress, correct a detail, or resolve a proposed card change. The remote endpoint is `/api/mcp`. Set `MCP_BASE_URL` on the target deployment to enable it.
+[Connect a private board to ChatGPT](docs/chatgpt-mcp.md) to track selected updates, correct details and resolve proposed card changes. Collato groups events and Kanban cards by project. Ask ChatGPT for a timeline, calendar or progress chart, or open **Insights** on your personal board. The remote endpoint is `/api/mcp`. Set `MCP_BASE_URL` on the target deployment to enable it.

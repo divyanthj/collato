@@ -7,6 +7,7 @@ export function WorkspaceSubnav({ workspaceSlug, canManage = false, isPersonal =
   if (isPersonal) {
     links[0].label = "Updates";
     links.push(
+      { label: "Insights", section: "insights", href: `${base}/insights` },
       { label: "Board", section: "tasks", href: `${base}/tasks` },
       { label: "Reviews", section: "automation", href: `${base}/automation` }
     );

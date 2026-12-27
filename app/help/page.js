@@ -6,6 +6,7 @@ const sections = [
     paragraphs: [
       "If Collato is connected to your ChatGPT account, mention @Collato and say what you want to track. Try “@Collato, I started fixing the checkout bug. Track it on my board.” Your first saved update creates a personal board that only you can see.",
       "Ask “What’s still in progress?” to check your board, or “Correct my last update. I started testing the fix.” to revise a detail. You can also answer questions about proposed changes in ChatGPT.",
+      "Try “@Collato, I benched 12.5 kg per hand today. Log it.” Then ask “Show my bench press trend” or “Show my workouts on a calendar.” Collato groups related updates into projects. You can also open Insights on your personal board and select an event to see its source.",
       "Collato receives the details sent through the connection. It can’t browse your entire chat history. Board changes may take a moment after an update is saved. Your team workspaces stay separate.",
       "Open Updates to exclude a source from future AI use. Corrections preserve earlier versions in Collato. Disconnecting in ChatGPT leaves your saved records in place."
     ]

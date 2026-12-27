@@ -55,7 +55,16 @@ const model = createServer(async (req, res) => {
   res.setHeader("content-type", "application/json");
   if (req.url === "/v1/embeddings") return res.end(JSON.stringify({ data: body.input.map(() => ({ embedding: [1, 0] })) }));
   if (req.url !== "/v1/responses") { res.statusCode = 404; return res.end("{}"); }
-  const { originalUpdate, tasks } = JSON.parse(body.input[1].content[0].text);
+  const { originalUpdate, tasks, captureDate } = JSON.parse(body.input[1].content[0].text);
+  const bench = originalUpdate.match(/^Bench press (\d+(?:\.\d+)?) kg/);
+  const choice = originalUpdate.startsWith("I chose");
+  const promise = originalUpdate.startsWith("I will");
+  const kind = bench ? "measurement" : choice ? "decision" : promise ? "commitment" : "activity";
+  const events = [{
+    project: bench ? "Fitness" : "Legal Arena", kind, date: captureDate,
+    title: bench ? "Bench press" : originalUpdate, quote: originalUpdate, confidence: .99,
+    metric: bench ? "Bench press" : null, value: bench ? Number(bench[1]) : null, unit: bench ? "kg" : null
+  }];
   const clarify = originalUpdate === "I finished it.";
   const action = {
     action: tasks.length ? "update" : "create", taskId: tasks[0]?.id || null,
@@ -64,7 +73,7 @@ const model = createServer(async (req, res) => {
     assigneeEmail: null, dueDate: null, confidence: clarify ? 0.5 : 1,
     evidenceQuote: originalUpdate, question: clarify ? "Mark checkout done?" : null, reason: "Fixture"
   };
-  const text = JSON.stringify({ summary: "Test update", actions: [action] });
+  const text = JSON.stringify({ summary: "Test update", events, actions: bench || choice || promise ? [] : [action] });
   res.end(JSON.stringify({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] }));
 });
 
@@ -129,11 +138,18 @@ try {
       assert.equal(Boolean(result.isError), expectError, name + " " + JSON.stringify(result.content));
       return result.structuredContent;
     };
-    return { call, cookie, access_token };
+    const dashboard = async args => {
+      const result = await client.callTool({ name: "show_dashboard", arguments: args });
+      assert.ok(!result.isError, JSON.stringify(result.content));
+      assert.equal(result.structuredContent.eventCount, result._meta.dashboard.events.length);
+      return result._meta.dashboard;
+    };
+    return { call, cookie, access_token, dashboard, client };
   };
-  const { call, cookie, access_token } = await connect("alice@example.test");
+  const { call, cookie, access_token, dashboard, client } = await connect("alice@example.test");
   const other = await connect("bob@example.test");
   assert.equal((await call("get_progress")).tasks.length, 0);
+  assert.deepEqual((await dashboard({})).events, []);
   assert.equal(await db.collection("workspaces").countDocuments(), 0);
   console.log("OAuth discovery, registration, consent, token exchange and client initialization passed.");
 
@@ -152,6 +168,9 @@ try {
   assert.equal((await call("get_context", { query: "(mobile)" })).updates.length, 1);
   const initial = await call("get_progress");
   assert.equal(initial.tasks[0].status, "in_progress");
+  assert.equal(initial.tasks[0].project, "Legal Arena");
+  assert.equal((await call("get_progress", { project: "Fitness" })).tasks.length, 0);
+  assert.equal((await call("get_progress", { project: "legal arena" })).tasks.length, 1);
   const boardPath = new URL(initial.boardUrl).pathname;
   const board = await request(boardPath, { headers: { cookie } });
   assert.equal(board.status, 200);
@@ -182,9 +201,47 @@ try {
   await other.call("resolve_review", decision, true);
   await call("resolve_review", decision);
   assert.equal((await call("get_progress")).tasks[0].status, "done");
+  const entry = async (text, eventDate) => {
+    const saved = await call("record_update", { text, eventDate });
+    await waitForBoard(saved.updateId);
+    return saved;
+  };
+  await entry("I chose Paddle for Legal Arena.", "2026-12-17");
+  await entry("I will test mobile checkout.", "2026-12-18");
+  await entry("Bench press 10 kg per hand.", "2026-12-19");
+  const latest = await entry("Bench press 15 kg per hand.", "2026-12-23");
+  assert.equal((await dashboard({ view: "trends", metric: "Bench press" })).events[0].value, 15);
+  const corrected = await call("correct_update", {
+    updateId: latest.updateId, expectedRevision: 1, text: "Bench press 12.5 kg per hand."
+  });
+  await waitForBoard(corrected.updateId);
+  const series = await dashboard({ view: "trends", project: "fitness" });
+  assert.deepEqual(series.events.map(item => [item.date, item.value, item.unit]), [["2026-12-23", 12.5, "kg"], ["2026-12-19", 10, "kg"]]);
+  assert.equal(series.projects.length, 1);
+  assert.equal((await dashboard({ since: "2026-12-23", before: "2026-12-24", view: "calendar" })).events.length, 1);
+  assert.equal((await dashboard({ kind: "decision" })).events[0].project, "Legal Arena");
+  assert.equal((await dashboard({ kind: "commitment" })).events.length, 1);
+  assert.equal((await dashboard({})).projects.length, 2);
+  assert.equal((await other.dashboard({})).events.length, 0);
+  const detail = (await call("get_context", { updateId: latest.updateId })).updates[0];
+  assert.equal(detail.events[0].value, 12.5);
+  assert.equal(detail.eventDate, "2026-12-23");
+  const widget = (await client.listResources()).resources[0];
+  const template = (await client.readResource({ uri: widget.uri })).contents[0];
+  assert.equal(template.mimeType, "text/html;profile=mcp-app");
+  assert.ok(!template.text.includes("I chose Paddle"));
+  const insights = new URL(series.dashboardUrl).pathname;
+  const page = await request(insights, { headers: { cookie } });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /I chose Paddle/);
+  const forbidden = await request(insights, { headers: { cookie: other.cookie } });
+  assert.ok([303, 307, 404].includes(forbidden.status));
+  assert.doesNotMatch(await forbidden.text(), /I chose Paddle/);
+  console.log("Personal dashboard, scoped projects, dated events, chart corrections and MCP App resource passed.");
   await db.collection("workspace_updates").updateOne({ body: first.text }, { $set: { aiPrivate: true } });
   assert.equal((await call("get_progress")).tasks.length, 0);
   assert.equal((await call("get_context", { updateId: saved.updateId })).updates.length, 0);
+  assert.ok(!(await dashboard({})).events.some(item => item.updateId === saved.updateId));
   await request("/oauth/revoke", { method: "POST", body: new URLSearchParams({ client_id, token: access_token }) });
   assert.equal((await request("/api/mcp", { method: "POST", headers: { authorization: "Bearer " + access_token } })).status, 401);
   console.log("Corrections, stale writes, clarification, AI exclusions and revocation passed.");

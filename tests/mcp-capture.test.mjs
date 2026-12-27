@@ -10,7 +10,7 @@ const shared = { name: "Team", slug: "team", organizationSlug: "shared-org" };
 const original = { email, workspace, requestId: "turn:1", text: "I need to finish the checkout fix." };
 const correction = { ...original, requestId: "turn:2", expectedRevision: 1, text: "I already finished the checkout fix." };
 
-async function fixture() {
+async function fixture(planFor) {
   const store = memoryDatabase({
     organizations: [{ slug: workspace.organizationSlug, ownerEmail: email, members: [] }],
     workspaces: [workspace, shared]
@@ -18,6 +18,7 @@ async function fixture() {
   const background = [], cleared = [], plans = [];
   let authorized = true;
   const dependencies = {
+    "@/lib/mcp/events": await loadModule("lib/mcp/events.js", {}),
     "node:crypto": { createHash, randomUUID }, mongodb: { ObjectId },
     "@/lib/mongodb": { getDatabase: async () => store.db },
     "@/lib/data": {
@@ -28,6 +29,10 @@ async function fixture() {
     "@/lib/openai": { openai: { responses: { create: async input => {
       const source = JSON.parse(input.input[1].content[0].text);
       plans.push(source);
+      if (planFor) {
+        assert.ok(input.text.format.schema.required.includes("events"));
+        return { output_text: JSON.stringify(await planFor(source)) };
+      }
       const title = "Fix checkout";
       const existing = source.tasks.find(task => task.title === title);
       const action = { action: existing ? "update" : "create", taskId: existing?.id || null, title: existing ? null : title,
@@ -74,6 +79,22 @@ test("ChatGPT retries and corrections produce one current source and immutable p
   assert.deepEqual(f.cleared, [first.updateId]);
   assert.equal((await f.run(first)).skipped, "superseded");
   assert.equal(f.plans.length, 0);
+});
+
+test("local calendar dates survive retries, date-only corrections replace old events", async () => {
+  const f = await fixture();
+  const first = await f.recordUpdate(original);
+  const row = f.rowsFor("workspace_updates")[0];
+  const day = row.createdAt.toISOString().slice(0, 10);
+  assert.equal((await f.recordUpdate({ ...original, eventDate: day })).replayed, true);
+  await assert.rejects(f.recordUpdate({ ...original, eventDate: "2020-12-23" }), { status: 409 });
+  await f.run(first);
+  assert.ok(row.mcpEvents.length);
+  const edit = await f.correctUpdate({ ...correction, text: original.text, updateId: first.updateId, eventDate: "2020-12-23" });
+  assert.equal(row.mcpEvents, undefined);
+  await f.run(edit);
+  assert.equal(row.mcpEvents[0].date, "2020-12-23");
+  assert.equal(row.createdAt.toISOString().slice(0, 10), day);
 });
 
 test("neither cross-workspace nor cross-user, private, browser or revoked edits are accepted", async () => {
@@ -183,4 +204,71 @@ test("older embedding results cannot mask a correction when the update ID is unc
   assert.equal(chunks.length, 1);
   assert.equal(chunks[0].mcpRevision, 2);
   assert.ok(chunks[0].text.includes(correction.text));
+});
+
+const fact = (project, input, change = {}) => ({
+  project, kind: "activity", title: "Fixed checkout", quote: input.originalUpdate, date: input.captureDate,
+  metric: null, value: null, unit: null, confidence: .99, ...change
+});
+
+test("one persisted planner response populates current events, excludes private project hints and handles retries", async () => {
+  const f = await fixture(input => ({ actions: [], events: [fact(" legal   ARENA ", input)] }));
+  const seed = { inputMethod: "chatgpt", createdBy: email, workspaceSlug: workspace.slug, mcpRevision: 1, mcpEventsRevision: 1 };
+  for (const [project, overrides] of [
+    ["Legal Arena", {}], ["Secret", { aiPrivate: true }], ["Other", { createdBy: "outsider@example.test" }],
+    ["Team", { workspaceSlug: shared.slug }], ["Stale", { mcpRevision: 2 }]
+  ]) f.rowsFor("workspace_updates").push({ ...seed, _id: new ObjectId(), mcpEvents: [{ project, metric: "Visitors", value: 12, quote: "12 visitors" }], ...overrides });
+  const first = await f.recordUpdate({ ...original, text: "Legal Arena: I fixed checkout.", eventDate: "2026-11-11" });
+  await f.run(first);
+  await f.run(first);
+  assert.equal(f.plans.length, 1);
+  assert.deepEqual(f.plans[0].knownProjects, ["Legal Arena"]);
+  assert.deepEqual(f.plans[0].knownMetrics, [{ project: "Legal Arena", metric: "Visitors" }]);
+  const row = f.rowsFor("workspace_updates").at(-1);
+  assert.equal(row.mcpEventsRevision, 1);
+  assert.equal(row.mcpEvents.length, 1);
+  assert.equal(row.mcpEvents[0].project, "Legal Arena");
+  assert.equal(row.mcpEvents[0].date, "2026-11-11");
+  const edit = await f.correctUpdate({ ...correction, updateId: first.updateId, text: "Legal Arena: I fixed the cart." });
+  await f.run(edit);
+  assert.equal((await f.run(first)).skipped, "superseded");
+  assert.equal(row.mcpEventsRevision, 2);
+  assert.equal(row.mcpEvents[0].quote, "Legal Arena: I fixed the cart.");
+  assert.equal(f.rowsFor("workspace_tasks").length, 0);
+});
+
+test("a revision or AI privacy change during extraction prevents event writes even when there are no task actions", async () => {
+  for (const mode of ["private", "revision"]) {
+    let f;
+    f = await fixture(input => {
+      const row = f.rowsFor("workspace_updates")[0];
+      if (mode === "private") row.aiPrivate = true;
+      else row.captureId = "superseded";
+      return { actions: [], events: [fact("Project", input)] };
+    });
+    const result = await f.run(await f.recordUpdate(original));
+    assert.ok(result.skipped);
+    assert.equal(f.rowsFor("workspace_updates")[0].mcpEvents, undefined);
+  }
+});
+
+test("identical ticket titles in different projects stay distinct and a cross-project update needs review", async () => {
+  const f = await fixture(input => {
+    const project = input.originalUpdate.split(":")[0];
+    const update = input.originalUpdate.includes("finished");
+    return {
+      events: [fact(project, input, { kind: update ? "activity" : "commitment" })],
+      actions: [{ action: update ? "update" : "create", title: update ? null : "Fix checkout",
+        taskId: update ? input.tasks.find(task => task.project === "Collato").id : null, confidence: .99,
+        evidenceQuote: input.originalUpdate, status: update ? "done" : "open", description: null, dueDate: null, assigneeEmail: null }]
+    };
+  });
+  for (const project of ["Collato", "Legal Arena"]) {
+    const entry = await f.recordUpdate({ ...original, requestId: project.replaceAll(" ", ""), text: project + ": I will fix checkout." });
+    assert.equal((await f.run(entry)).effects[0].kind, "task_created");
+  }
+  assert.deepEqual(f.rowsFor("workspace_tasks").map(task => task.mcpProject), ["Collato", "Legal Arena"]);
+  const wrong = await f.recordUpdate({ ...original, text: "Legal Arena: I finished fixing checkout." });
+  assert.equal((await f.run(wrong)).effects[0].kind, "review_requested");
+  assert.ok(f.rowsFor("workspace_tasks").every(task => task.status === "open"));
 });

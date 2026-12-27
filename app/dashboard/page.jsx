@@ -56,6 +56,7 @@ export default async function DashboardPage({ searchParams }) {
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <Link href={`/dashboard/${personal.slug}/knowledge`} className="text-sm font-medium text-primary">Updates</Link>
+        <Link href={`/dashboard/${personal.slug}/insights`} className="text-sm font-medium text-primary">Insights</Link>
         <Link href={`/dashboard/${personal.slug}/tasks`} className="btn btn-primary btn-sm">Open board</Link>
       </div>
     </section>}

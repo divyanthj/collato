@@ -24,6 +24,7 @@ function CardControls({ personal, task, children }) {
 
 export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, currentUserName, currentUserEmail }) {
     const [tasks, setTasks] = useState(initialTasks);
+    const [project, setProject] = useState("");
     const [availableSuggestions, setAvailableSuggestions] = useState(suggestedTasks);
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
@@ -63,10 +64,14 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
             ? workspace.ownerName
             : member.email
     })), [workspace]);
+    const projects = useMemo(() => workspace.isPersonal
+        ? [...new Set(tasks.map(task => task.project || "Unsorted"))].sort((a, b) => a.localeCompare(b)) : [], [tasks, workspace.isPersonal]);
+    const selected = projects.includes(project) ? project : "";
+    const filtered = useMemo(() => selected ? tasks.filter(task => (task.project || "Unsorted") === selected) : tasks, [tasks, selected]);
     const tasksByStatus = useMemo(() => TASK_COLUMNS.map((column) => ({
         ...column,
-        tasks: tasks.filter((task) => task.status === column.status)
-    })), [tasks]);
+        tasks: filtered.filter((task) => task.status === column.status)
+    })), [filtered]);
     const createTask = (payload, { closeOnSuccess = false, suggestionId = "" } = {}) => {
         setError(null);
         setStatusMessage(null);
@@ -225,7 +230,13 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
       <div className="glass-panel rounded-[2rem] p-6">
         {workspace.isPersonal ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-semibold">{tasks.length} {tasks.length === 1 ? "task" : "tasks"}</h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="font-semibold">{filtered.length} {filtered.length === 1 ? "task" : "tasks"}</h2>
+              {projects.length > 1 && <select aria-label="Filter board by project" className="select select-bordered select-sm max-w-[14rem]" value={selected} onChange={event => setProject(event.target.value)}>
+                <option value="">All projects</option>
+                {projects.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>}
+            </div>
             <button className="btn btn-outline btn-sm" type="button" disabled={isPending} onClick={() => router.refresh()}>Refresh board</button>
           </div>
         ) : <div className="flex flex-wrap items-start justify-between gap-3">
@@ -287,6 +298,7 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
             setDragTaskId(null);
             setDropTargetStatus(null);
         }}>
+                      {workspace.isPersonal && task.project && <p className="mb-1 break-words text-xs font-semibold text-primary">{task.project}</p>}
                       <div className="break-words font-semibold text-neutral">{task.title}</div>
                       {!workspace.isPersonal && <div className="mt-1 text-xs uppercase tracking-[0.18em] text-base-content/50">Drag to move</div>}
                       {task.description ? <p className="mt-2 break-words text-sm leading-6 text-base-content/70">{task.description}</p> : null}

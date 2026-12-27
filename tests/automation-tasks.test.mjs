@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 import { ObjectId } from "mongodb";
+import { loadModule } from "./helpers/automation-fixture.mjs";
 
 const id = "a".repeat(64);
 const updateId = new ObjectId(createHash("sha256").update(`${id}:update`).digest("hex").slice(0, 24));
@@ -62,16 +63,17 @@ async function fixture({ actions = [action()], tasks = [], body = action().evide
   const db = { collection };
   let modelCalls = 0; let input;
   const mocks = {
+    "@/lib/mcp/events": await loadModule("lib/mcp/events.js", {}),
     "node:crypto": { createHash, randomUUID }, mongodb: { ObjectId }, "@/lib/mongodb": { getDatabase: async () => db },
     "@/lib/data": { getAuthorizedOwnerWorkspace: async (slug, actor) => !unauthorized && slug === "site" && actor === owner ? workspace : null, getCaptureContext: async () => ({ workspaces: inactive ? [] : [workspace] }) },
     "@/lib/openai": { openai: { responses: { create: async args => { modelCalls++; input = args.input; if (onModel) await onModel(rows); if (failModel) throw new Error("Model unavailable"); return { output_text: JSON.stringify({ summary: "Task evidence interpreted.", actions }) }; } } } },
     "@/lib/ai-models": { textModelOptions: () => ({ model: "test-model" }) }
   };
   const context = vm.createContext({ Date, Buffer, console, Number, Set, Map });
-  const module = new vm.SourceTextModule(await readFile(new URL("../lib/automation-tasks.js", import.meta.url), "utf8"), { context });
-  await module.link(specifier => new vm.SyntheticModule(Object.keys(mocks[specifier]), function () { for (const [key, value] of Object.entries(mocks[specifier])) this.setExport(key, value); }, { context }));
-  await module.evaluate();
-  return { processor: module.namespace, rows, db, job: { _id: "job", key: `capture:${id}`, workspaceSlug: "site", payload: { captureId: id }, requestedBy: "not-an-owner@example.test" }, modelCalls: () => modelCalls, input: () => input };
+  const taskModule = new vm.SourceTextModule(await readFile(new URL("../lib/automation-tasks.js", import.meta.url), "utf8"), { context });
+  await taskModule.link(specifier => new vm.SyntheticModule(Object.keys(mocks[specifier]), function () { for (const [key, value] of Object.entries(mocks[specifier])) this.setExport(key, value); }, { context }));
+  await taskModule.evaluate();
+  return { processor: taskModule.namespace, rows, db, job: { _id: "job", key: `capture:${id}`, workspaceSlug: "site", payload: { captureId: id }, requestedBy: "not-an-owner@example.test" }, modelCalls: () => modelCalls, input: () => input };
 }
 
 test("a grounded field update creates a ticket once and uses its stable stored plan on retry", async () => {

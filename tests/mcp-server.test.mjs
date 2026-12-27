@@ -47,10 +47,10 @@ test("official Streamable HTTP client initializes, discovers scoped tools and su
   const calls = [];
   const client = await connected(t, full, async (...args) => { calls.push(args); return { status: "saved", revision: 1 }; });
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(it => it.name).sort(), ["correct_update", "get_context", "get_progress", "record_update", "resolve_review"]);
+  assert.deepEqual(tools.map(it => it.name).sort(), ["correct_update", "get_context", "get_progress", "record_update", "resolve_review", "show_dashboard"]);
   for (const tool of tools) {
     assert.equal(tool.inputSchema.additionalProperties, false);
-    assert.equal(tool.annotations.readOnlyHint, tool.name.startsWith("get_"));
+    assert.equal(tool.annotations.readOnlyHint, tool.name.startsWith("get_") || tool.name === "show_dashboard");
     assert.deepEqual(tool._meta.securitySchemes[0].scopes, tool.annotations.readOnlyHint ? ["collato:read"] : full.scopes);
   }
   const result = await client.callTool({ name: "record_update", arguments: { text: "  Fixed the banner. " } });
@@ -72,6 +72,9 @@ test("read grants cannot write, user-supplied destinations, query operators and 
   for (const [name, args] of [
     ["record_update", { text: "hello", workspaceSlug: "other" }],
     ["record_update", { text: "secret", email: "other@example.test" }],
+    ["record_update", { text: "Update", eventDate: "2026-02-30" }],
+    ["show_dashboard", { project: { $ne: null } }], ["show_dashboard", { workspaceSlug: "another" }],
+    ["show_dashboard", { view: "delete" }], ["show_dashboard", { since: "2026-04-31" }],
     ["record_update", { text: " " }], ["record_update", { text: "x".repeat(4001) }],
     ["get_progress", { limit: 21 }], ["get_context", { query: { $ne: null } }],
     ["correct_update", { updateId: "a".repeat(24), text: "Replacement" }],
@@ -91,4 +94,44 @@ test("internal errors are redacted and concurrent clients cannot exchange identi
   const failed = await clients[0].callTool({ name: "get_progress", arguments: { query: "banner" } });
   assert.equal(failed.isError, true);
   assert.doesNotMatch(JSON.stringify(failed), /database internals/);
+});
+
+test("dashboard is a read-only MCP App, with a static resource and private view data", async t => {
+  const reader = { email: full.email, scopes: ["collato:read"] };
+  const quote = "I pressed 12.5 kg today.";
+  const client = await connected(t, reader, async (name, args, email) => {
+    assert.equal(name, "show_dashboard");
+    assert.equal(email, reader.email);
+    return { view: args.view, projects: [{ name: "Fitness", count: 1 }], events: [{ quote }], hasMore: false, pending: 0 };
+  });
+  const { resources } = await client.listResources();
+  assert.equal(resources.length, 1);
+  const { uri } = resources[0];
+  const { tools } = await client.listTools();
+  const tool = tools.find(item => item.name === "show_dashboard");
+  assert.equal(tool._meta.ui.resourceUri, uri);
+  assert.ok(tool.outputSchema.required.includes("eventCount"));
+  assert.deepEqual(tool._meta.ui.visibility, ["model", "app"]);
+  assert.deepEqual((await client.listResourceTemplates()).resourceTemplates, []);
+  const resource = (await client.readResource({ uri })).contents[0];
+  assert.equal(resource.mimeType, "text/html;profile=mcp-app");
+  assert.equal(resource._meta.ui.domain, origin);
+  assert.deepEqual(resource._meta.ui.csp.connectDomains, []);
+  assert.match(resource.text, /ui\/notifications\/tool-result/);
+  assert.doesNotMatch(resource.text, /<script[^>]+src=/i);
+  assert.ok(!resource.text.includes(quote));
+  await assert.rejects(client.readResource({ uri: "ui://collato/unknown.html" }));
+  const filters = { view: "trends", project: "Fitness" };
+  const response = await client.callTool({ name: tool.name, arguments: filters });
+  assert.deepEqual(response._meta.filters, filters);
+  assert.equal(response._meta.dashboard.events[0].quote, quote);
+  assert.equal(response.structuredContent.eventCount, 1);
+  assert.ok(!JSON.stringify([response.structuredContent, response.content]).includes(quote));
+});
+
+test("a bearer without read scope cannot load a dashboard template or its data", async t => {
+  const client = await connected(t, { ...full, scopes: ["collato:write"] }, async () => assert.fail());
+  assert.deepEqual((await client.listResources()).resources, []);
+  await assert.rejects(client.readResource({ uri: "ui://collato/personal-dashboard-v2.html" }));
+  assert.equal((await client.callTool({ name: "show_dashboard", arguments: {} })).isError, true);
 });
