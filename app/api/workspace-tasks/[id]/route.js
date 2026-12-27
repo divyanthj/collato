@@ -12,9 +12,12 @@ export async function PATCH(request, context) {
     if (!workspaceSlug) {
         return NextResponse.json({ error: "Workspace slug is required" }, { status: 400 });
     }
-    const workspace = await getAuthorizedOwnerWorkspace(workspaceSlug, session.user.email);
+    const workspace = await getAuthorizedOwnerWorkspace(workspaceSlug, session.user.email, { includePersonal: true });
     if (!workspace) {
         return NextResponse.json({ error: "You do not have access to this workspace" }, { status: 403 });
+    }
+    if (workspace.isPersonal && (body.assigneeEmail !== undefined || body.assigneeName !== undefined)) {
+        return NextResponse.json({ error: "Personal tasks cannot be assigned to other people." }, { status: 400 });
     }
     try {
         const status = typeof body.status === "string" && ALLOWED_STATUSES.includes(body.status)
@@ -22,7 +25,7 @@ export async function PATCH(request, context) {
             : undefined;
         const task = await updateWorkspaceTask({
             taskId: context.params.id,
-            workspaceSlug,
+            workspaceSlug: workspace.slug,
             status,
             assigneeEmail: typeof body.assigneeEmail === "string" ? body.assigneeEmail : undefined,
             assigneeName: typeof body.assigneeName === "string" ? body.assigneeName : undefined,

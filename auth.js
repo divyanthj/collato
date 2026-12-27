@@ -4,7 +4,7 @@ import { MongoWorkspaceAuthAdapter } from "@/lib/auth-adapter";
 import { getResendFromAddress, sendAuthMagicLinkEmail } from "@/lib/resend";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-    secret: process.env.AUTH_SECRET ?? "collato-dev-secret-change-me",
+    secret: process.env.AUTH_SECRET,
     trustHost: true,
     adapter: MongoWorkspaceAuthAdapter(),
     session: {
@@ -58,7 +58,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             }
 
             if (trigger === "update" && session?.user) {
-                token.email = session.user.email ?? token.email;
+                // Identity comes only from the sign-in provider, never a client session update.
                 token.name = session.user.name ?? token.name;
                 token.picture = session.user.image ?? token.picture;
             }

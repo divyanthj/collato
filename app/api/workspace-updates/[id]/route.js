@@ -21,7 +21,7 @@ export const PATCH = auth(async (request, context) => {
     return NextResponse.json({ error: "Missing or invalid fields" }, { status: 400 });
   }
 
-  const workspace = await getAuthorizedKnowledgeWorkspace(workspaceSlug, request.auth.user.email);
+  const workspace = await getAuthorizedKnowledgeWorkspace(workspaceSlug, request.auth.user.email, { includePersonal: true });
   if (!workspace) {
     return NextResponse.json({ error: "You do not have access to this workspace" }, { status: 403 });
   }

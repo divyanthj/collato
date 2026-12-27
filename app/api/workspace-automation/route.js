@@ -18,7 +18,7 @@ export const GET = auth(async request => {
   const email = request.auth?.user?.email?.trim().toLowerCase();
   if (!email) return json({ error: "Unauthorized" }, 401);
   const workspaceSlug = new URL(request.url).searchParams.get("workspaceSlug") || "";
-  if (!await getAuthorizedOwnerWorkspace(workspaceSlug, email)) return json({ error: "Workspace unavailable" }, 403);
+  if (!await getAuthorizedOwnerWorkspace(workspaceSlug, email, { includePersonal: true })) return json({ error: "Workspace unavailable" }, 403);
   const db = await getDatabase();
   const [jobs, reviews, artifacts, settings] = await Promise.all([
     db.collection("automation_jobs").find({ workspaceSlug }).sort({ createdAt: -1 }).limit(50).toArray(),
@@ -35,7 +35,8 @@ export const POST = auth(async request => {
   let input;
   try { input = await request.json(); } catch { return json({ error: "Enter a workspace action." }, 400); }
   const workspaceSlug = typeof input.workspaceSlug === "string" ? input.workspaceSlug : "";
-  if (!await getAuthorizedOwnerWorkspace(workspaceSlug, email)) return json({ error: "Only the organization owner can run workspace automation." }, 403);
+  const workspace = await getAuthorizedOwnerWorkspace(workspaceSlug, email, { includePersonal: true });
+  if (!workspace || (workspace.isPersonal && input.action === "ask")) return json({ error: "Only the organization owner can run workspace automation." }, 403);
   const db = await getDatabase();
   try {
     if (input.action === "ask") {
@@ -68,12 +69,12 @@ export const POST = auth(async request => {
         const result = await db.collection("automation_reviews").updateOne({ _id: review._id, workspaceSlug, state: "pending" }, { $set: { state: "dismissed", resolvedBy: email, resolvedAt: new Date() } });
         return result.matchedCount ? json({ success: true }) : json({ error: "This review is already being processed." }, 409);
       }
-      const assertOwner = async () => { if (!await getAuthorizedOwnerWorkspace(workspaceSlug, email)) throw Object.assign(new Error("Workspace access changed."), { status: 403 }); };
+      const assertOwner = async () => { if (!await getAuthorizedOwnerWorkspace(workspaceSlug, email, { includePersonal: true })) throw Object.assign(new Error("Workspace access changed."), { status: 403 }); };
       if (review.kind === "task_proposal") {
         const result = await applyTaskProposal(review, { ownerEmail: email, answer: input.answer, assertLease: assertOwner });
         return json({ success: true, result });
       }
-      if (review.kind !== "clarification" || !input.answer?.trim()) return json({ error: "Answer the question before continuing." }, 400);
+      if (workspace.isPersonal || review.kind !== "clarification" || !input.answer?.trim()) return json({ error: "Answer the question before continuing." }, 400);
       if (review.state !== "pending") return json({ success: true });
       // The follow-up instruction is durable before closing the question. A
       // retry reuses the same job and cannot submit the action twice.

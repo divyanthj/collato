@@ -78,7 +78,12 @@ async function environment({ available = workspaces, interpretation = normalInte
   };
   const context = vm.createContext({ console: { error() {} }, Date, Buffer, File, URL, Number });
   const mod = new vm.SourceTextModule(await read("app/api/capture/route.js"), { context });
-  await mod.link(specifier => { assert.ok(mocks[specifier], specifier); return new vm.SyntheticModule(Object.keys(mocks[specifier]), function () { for (const [key, value] of Object.entries(mocks[specifier])) this.setExport(key, value); }, { context }); });
+  const persistence = new vm.SourceTextModule(await read("lib/capture-persistence.js"), { context });
+  await mod.link(specifier => {
+    if (specifier === "@/lib/capture-persistence") return persistence;
+    assert.ok(mocks[specifier], specifier);
+    return new vm.SyntheticModule(Object.keys(mocks[specifier]), function () { for (const [key, value] of Object.entries(mocks[specifier])) this.setExport(key, value); }, { context });
+  });
   await mod.evaluate();
   return { api: mod.namespace, tables, setAvailable: value => { available = value; }, modelInput: () => modelInput, uploads: () => uploads, blobPaths, backgroundRuns };
 }

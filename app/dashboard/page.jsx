@@ -8,6 +8,7 @@ import { InviteInbox } from "@/components/invite-inbox";
 import { AlertBanner } from "@/components/alert-banner";
 import { assertUserCanCreateOrganization } from "@/lib/billing";
 import { createOrganization, getCaptureContext, getWorkspaceDashboardData } from "@/lib/data";
+import { findPersonalWorkspace } from "@/lib/mcp/personal";
 import { getDisplayNameFromEmail } from "@/lib/user-display-name";
 
 const param = value => typeof value === "string" ? value : "";
@@ -27,15 +28,17 @@ export default async function DashboardPage({ searchParams }) {
     }
     if (createdSlug) redirect(`/dashboard/organization?org=${encodeURIComponent(createdSlug)}`);
   }
-  const [context, dashboard] = await Promise.all([
+  const [context, personal, dashboard] = await Promise.all([
     getCaptureContext(session.user.email),
+    findPersonalWorkspace(session.user.email),
     getWorkspaceDashboardData(session.user.email, session.user.name, param(searchParams?.org))
   ]);
   const { accessGate, pendingOrganizationInvites = [], pendingWorkspaceInvites = [] } = dashboard;
   const ownerOrganizations = context.organizations.filter(org => org.role === "owner");
   const knowledgeWorkspaces = context.workspaces.filter(workspace => workspace.canReadKnowledge);
   const displayName = getDisplayNameFromEmail(session.user.email, "there", session.user.name);
-  const knowledgeView = param(searchParams?.view) === "knowledge" && knowledgeWorkspaces.length > 0;
+  const knowledgeView = param(searchParams?.view) === "knowledge" && (Boolean(personal) || knowledgeWorkspaces.length > 0);
+  const teamSetup = accessGate && <AccessGateway displayName={displayName} suggestedOrganizationName={accessGate.suggestedOrganizationName} hasOwnedOrganization={accessGate.hasOwnedOrganization} accessibleOrganizations={accessGate.accessibleOrganizations || []} pendingOrganizationInvites={[]} pendingWorkspaceInvites={[]} requiresCheckout={Boolean(accessGate.requiresCheckout)} billingStatus={accessGate.billingStatus || null} />;
 
   return <main className="simple-home mx-auto max-w-5xl px-5 pb-16 pt-8 sm:px-8">
     <ClientEventTracker goalName="auth_success" metadata={{ source: "dashboard_session" }} oncePerSessionKey={`auth_success:${session.user.email}`} />
@@ -45,11 +48,24 @@ export default async function DashboardPage({ searchParams }) {
       <summary className="cursor-pointer font-semibold">You have an invitation <span className="ml-2 text-sm font-normal text-base-content/60">{pendingOrganizationInvites.length + pendingWorkspaceInvites.length} pending</span></summary>
       <div className="mt-4"><InviteInbox organizationInvites={pendingOrganizationInvites} workspaceInvites={pendingWorkspaceInvites} title="Join your team" description="Accept your invitation to start giving updates." /></div>
     </details>}
-    {knowledgeView ? <div className="mb-8 flex items-center justify-between gap-4"><h1 className="text-3xl font-semibold">Your knowledge bases</h1><Link href="/dashboard" className="btn btn-primary btn-sm">Give an update</Link></div> : context.workspaces.length > 0 ? <CaptureHome displayName={displayName} workspaces={context.workspaces} /> : context.organizations.length > 0 ? <section className="simple-panel mx-auto max-w-xl px-6 py-16 text-center">
+    {personal && <section className="simple-panel mb-6 flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+      <div>
+        <p className="section-kicker">ChatGPT · Only you</p>
+        <h2 className="mt-2 text-xl font-semibold">{personal.name}</h2>
+        <p className="mt-1 text-sm text-base-content/65">Updates saved to this board stay separate from your team.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-4">
+        <Link href={`/dashboard/${personal.slug}/knowledge`} className="text-sm font-medium text-primary">Updates</Link>
+        <Link href={`/dashboard/${personal.slug}/tasks`} className="btn btn-primary btn-sm">Open board</Link>
+      </div>
+    </section>}
+    {knowledgeView ? knowledgeWorkspaces.length > 0 && <div className="mb-8 flex items-center justify-between gap-4"><h1 className="text-3xl font-semibold">Your knowledge bases</h1><Link href="/dashboard" className="btn btn-primary btn-sm">Give an update</Link></div> : context.workspaces.length > 0 ? <CaptureHome displayName={displayName} workspaces={context.workspaces} /> : context.organizations.length > 0 ? <section className="simple-panel mx-auto max-w-xl px-6 py-16 text-center">
       <div className="section-kicker">Almost ready</div><h1 className="mt-3 text-3xl font-semibold">A place for your team’s updates.</h1>
       <p className="mt-4 text-base-content/65">{ownerOrganizations.length ? "Create your first workspace, then invite your team to start sharing." : "Your owner needs to add you to a workspace before you can give updates."}</p>
       {ownerOrganizations.length > 0 && <Link className="btn btn-primary mt-6" href={`/dashboard/new?org=${encodeURIComponent(ownerOrganizations[0].slug)}`}>Create a workspace</Link>}
-    </section> : accessGate ? <AccessGateway displayName={displayName} suggestedOrganizationName={accessGate.suggestedOrganizationName} hasOwnedOrganization={accessGate.hasOwnedOrganization} accessibleOrganizations={accessGate.accessibleOrganizations || []} pendingOrganizationInvites={[]} pendingWorkspaceInvites={[]} requiresCheckout={Boolean(accessGate.requiresCheckout)} billingStatus={accessGate.billingStatus || null} /> : null}
+    </section> : personal ? <details className="mt-8 border-t border-base-300 pt-6">
+      <summary className="cursor-pointer text-sm font-medium">Set up a team</summary>{teamSetup}
+    </details> : teamSetup}
 
     {(ownerOrganizations.length > 0 || knowledgeWorkspaces.length > 0) && <section className={`management-shelf ${knowledgeView ? "" : "mt-12 border-t border-base-300 pt-7"}`}>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold">Your team spaces</h2>{ownerOrganizations.length > 0 && <Link href={`/dashboard/organization?org=${encodeURIComponent(ownerOrganizations[0].slug)}`} className="text-sm font-medium text-primary">Manage organization <span aria-hidden="true">↗</span></Link>}</div>

@@ -11,7 +11,7 @@ import { resolveWorkspaceRouteForUser } from "@/lib/data";
 export default async function WorkspaceKnowledgePage({ params }) {
   const session = await auth();
   if (!session?.user?.email) redirect("/dashboard");
-  const resolution = await resolveWorkspaceRouteForUser(params.slug, session.user.email, session.user.name);
+  const resolution = await resolveWorkspaceRouteForUser(params.slug, session.user.email, session.user.name, { includePersonal: true });
   if (resolution.type === "organization") redirect(`/dashboard?org=${encodeURIComponent(resolution.organizationSlug)}`);
   if (resolution.type !== "workspace") redirect("/dashboard");
   if (resolution.canonicalSlug !== params.slug) redirect(`/dashboard/${encodeURIComponent(resolution.canonicalSlug)}/knowledge`);
@@ -22,9 +22,9 @@ export default async function WorkspaceKnowledgePage({ params }) {
       <p className="text-sm text-base-content/55">{organization.name} / Knowledge</p>
       <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{workspace.name}</h1>
       {workspace.description && <p className="mt-3 max-w-2xl text-sm leading-7 text-base-content/65">{workspace.description}</p>}
-      <WorkspaceSubnav workspaceSlug={workspace.slug} canManage={permissions.organizationRole === "owner"} />
+      <WorkspaceSubnav workspaceSlug={workspace.slug} isPersonal={workspace.isPersonal} canManage={permissions.organizationRole === "owner"} />
     </header>
-    <EvidenceFeed workspace={workspace} files={files} updates={updates} currentUserEmail={session.user.email} canReview={permissions.canReadKnowledge} canManageAiPrivacy={permissions.organizationRole === "owner"} />
+    <EvidenceFeed workspace={workspace} files={files} updates={updates} currentUserEmail={session.user.email} canReview={permissions.canReadKnowledge && !workspace.isPersonal} canManageAiPrivacy={permissions.organizationRole === "owner"} />
     {permissions.canManageWorkspaceMembers && <details className="glass-panel mt-6 rounded-2xl p-5">
       <summary className="cursor-pointer text-sm font-medium">Import from SharePoint</summary>
       <SharePointImport workspaceSlug={workspace.slug} />

@@ -1,5 +1,7 @@
 "use client";
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import { AlertBanner } from "@/components/alert-banner";
 import { readResponsePayload } from "@/lib/client-api";
 import { trackDatafastGoal } from "@/lib/client-analytics";
@@ -8,6 +10,18 @@ const TASK_COLUMNS = [
     { status: "in_progress", label: "In progress" },
     { status: "done", label: "Done" }
 ];
+function CardControls({ personal, task, children }) {
+    if (!personal) return children;
+    return (
+        <details className="mt-3 text-sm text-base-content/70">
+            <summary className="cursor-pointer hover:text-primary">
+                {task.dueDate ? "Due " + task.dueDate.slice(0, 10) : "Edit status or due date"}
+            </summary>
+            {children}
+        </details>
+    );
+}
+
 export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, currentUserName, currentUserEmail }) {
     const [tasks, setTasks] = useState(initialTasks);
     const [availableSuggestions, setAvailableSuggestions] = useState(suggestedTasks);
@@ -23,6 +37,22 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
     const [dropTargetStatus, setDropTargetStatus] = useState(null);
     const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
     const [isPending, setIsPending] = useState(false);
+    const router = useRouter();
+    useEffect(() => {
+        if (workspace.isPersonal) setTasks(initialTasks);
+    }, [workspace.isPersonal, initialTasks]);
+    useEffect(() => {
+        if (!workspace.isPersonal || isPending || dragTaskId) return;
+        const refresh = () => {
+            if (document.visibilityState === "visible" && !document.activeElement?.matches("select, input, textarea")) router.refresh();
+        };
+        const timer = window.setInterval(refresh, 30000);
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", refresh);
+        };
+    }, [router, workspace.isPersonal, isPending, dragTaskId]);
     function startTransition(callback) {
         setIsPending(true);
         Promise.resolve().then(callback).finally(() => setIsPending(false));
@@ -193,7 +223,12 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
     };
     return (<div className="space-y-6">
       <div className="glass-panel rounded-[2rem] p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        {workspace.isPersonal ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-semibold">{tasks.length} {tasks.length === 1 ? "task" : "tasks"}</h2>
+            <button className="btn btn-outline btn-sm" type="button" disabled={isPending} onClick={() => router.refresh()}>Refresh board</button>
+          </div>
+        ) : <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="section-kicker">Task board</p>
             <h2 className="mt-2 text-3xl font-semibold text-neutral">Track work across the workspace</h2>
@@ -217,12 +252,12 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
               Create task
             </button>
           </div>
-        </div>
+        </div>}
 
         {error && !isCreateDialogOpen ? <AlertBanner tone="error" className="mt-4">{error}</AlertBanner> : null}
 
-        <div className="mt-6 grid gap-4 xl:grid-cols-3">
-          {tasksByStatus.map((column) => (<div key={column.status} className={`rounded-[1.75rem] bg-base-100 p-4 transition-colors ${dropTargetStatus === column.status ? "ring-2 ring-primary/50 bg-primary/5" : ""}`} onDragOver={(event) => {
+        <div className={workspace.isPersonal ? "mt-6 grid gap-4 lg:grid-cols-3" : "mt-6 grid gap-4 xl:grid-cols-3"}>
+          {tasksByStatus.map((column) => (<div key={column.status} className={`min-w-0 rounded-[1.75rem] bg-base-100 p-4 transition-colors ${dropTargetStatus === column.status ? "ring-2 ring-primary/50 bg-primary/5" : ""}`} onDragOver={(event) => {
             event.preventDefault();
             if (dragTaskId) {
                 setDropTargetStatus(column.status);
@@ -252,10 +287,11 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
             setDragTaskId(null);
             setDropTargetStatus(null);
         }}>
-                      <div className="font-semibold text-neutral">{task.title}</div>
-                      <div className="mt-1 text-xs uppercase tracking-[0.18em] text-base-content/50">Drag to move</div>
-                      {task.description ? <p className="mt-2 text-sm leading-6 text-base-content/70">{task.description}</p> : null}
+                      <div className="break-words font-semibold text-neutral">{task.title}</div>
+                      {!workspace.isPersonal && <div className="mt-1 text-xs uppercase tracking-[0.18em] text-base-content/50">Drag to move</div>}
+                      {task.description ? <p className="mt-2 break-words text-sm leading-6 text-base-content/70">{task.description}</p> : null}
 
+                      <CardControls personal={workspace.isPersonal} task={task}>
                       <div className="mt-3 grid gap-3">
                         <label className="form-control">
                           <div className="label py-1">
@@ -270,7 +306,7 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
                           </select>
                         </label>
 
-                        <label className="form-control">
+                        {!workspace.isPersonal && <label className="form-control">
                           <div className="label py-1">
                             <span className="label-text text-xs uppercase tracking-[0.18em] text-base-content/55">Assignee</span>
                           </div>
@@ -287,7 +323,7 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
                                 {member.name}
                               </option>))}
                           </select>
-                        </label>
+                        </label>}
 
                         <label className="form-control">
                           <div className="label py-1">
@@ -299,9 +335,12 @@ export function WorkspaceTaskBoard({ workspace, initialTasks, suggestedTasks, cu
                         </label>
                       </div>
 
-                      <div className="mt-3 text-xs uppercase tracking-[0.18em] text-base-content/50">
+                      </CardControls>
+                      {workspace.isPersonal ? task.sourceUpdateId && (
+                        <Link href={`/dashboard/${workspace.slug}/knowledge#evidence-update-${task.sourceUpdateId}`} className="mt-3 inline-block text-sm text-primary hover:underline">View source update</Link>
+                      ) : <div className="mt-3 text-xs uppercase tracking-[0.18em] text-base-content/50">
                         {task.assigneeName || task.assigneeEmail || "Unassigned"} | created by {task.createdByName}
-                      </div>
+                      </div>}
                     </div>))) : (<div className="rounded-[1.25rem] border border-dashed border-base-300 p-5 text-sm text-base-content/60">
                     No tasks in this column yet.
                   </div>)}

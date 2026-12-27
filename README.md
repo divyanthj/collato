@@ -65,3 +65,7 @@ Reusable email helpers now live in `C:\projects\GSC raw file samples\collato\lib
 The Auth.js magic-link email is also sent through that helper, so the same verified domain can be reused for future transactional mail.
 
 
+
+## ChatGPT integration
+
+[Connect a private board to ChatGPT](docs/chatgpt-mcp.md) to save a selected update, check progress, correct a detail, or resolve a proposed card change. The remote endpoint is `/api/mcp`. Set `MCP_BASE_URL` on the target deployment to enable it.

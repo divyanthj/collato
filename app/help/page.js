@@ -1,6 +1,15 @@
 import Link from "next/link";
 
 const sections = [
+  {
+    id: "chatgpt", title: "Track personal updates in ChatGPT",
+    paragraphs: [
+      "If Collato is connected to your ChatGPT account, mention @Collato and say what you want to track. Try “@Collato, I started fixing the checkout bug. Track it on my board.” Your first saved update creates a personal board that only you can see.",
+      "Ask “What’s still in progress?” to check your board, or “Correct my last update. I started testing the fix.” to revise a detail. You can also answer questions about proposed changes in ChatGPT.",
+      "Collato receives the details sent through the connection. It can’t browse your entire chat history. Board changes may take a moment after an update is saved. Your team workspaces stay separate.",
+      "Open Updates to exclude a source from future AI use. Corrections preserve earlier versions in Collato. Disconnecting in ChatGPT leaves your saved records in place."
+    ]
+  },
   { id: "give-an-update", title: "Give an update", paragraphs: ["Open Collato and tap the record button. Allow microphone access, then say what happened. Stop when you’re done and add photos if they help. You can also send photos without recording.", "You can also send photos without recording, or use the optional text field. For a photo or text update, tap Send update. Keep the page open until Collato confirms it has saved your update."] },
   { id: "where-it-goes", title: "How Collato finds the workspace", paragraphs: ["You can belong to several organizations or workspaces. You don’t need to pick one before recording. Mention the project, team, location or work you’re talking about so Collato has useful context.", "Collato considers only workspaces you’re allowed to contribute to. When the destination is clear, it saves there automatically. If it’s unsure, choose the right workspace from a short list. It won’t post the same update across all your organizations.", "If organizing fails, your submitted update is kept so you can choose a destination or retry. Don’t resend a saved update unless you mean to create another one."] },
   { id: "join-your-team", title: "Join your team", paragraphs: ["Sign in with the email address your owner invited. Accept your organization and workspace invitations when they appear. If you can’t see a place to give updates, ask the owner to add you to a workspace.", "Contributors don’t need to set up their own organization or subscription to join an invited team. If you signed in with the wrong email, sign out and use your invited account."] },

@@ -10,8 +10,7 @@ import { uploadCaptureImageToBlob } from "@/lib/file-storage";
 import { indexWorkspaceFile, indexWorkspaceUpdate } from "@/lib/rag";
 import { getDisplayNameFromEmail } from "@/lib/user-display-name";
 import { CAPTURE_LIMITS, safeWorkspaceChoices, chooseAutomaticDestination, isSupportedImage, captureModelInput, captureInterpretationSchema } from "@/lib/update-routing";
-import { enqueueAutomationJob } from "@/lib/automation-jobs";
-import { startAutomationInBackground } from "@/lib/automation-background";
+import { captureDocument, queueSavedCapture } from "@/lib/capture-persistence";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -55,9 +54,8 @@ async function assignCapture(capture, workspace, email) {
     const fresh = await getCaptureContext(email);
     if (!fresh.workspaces.some(item => item.slug === workspace.slug)) throw new Error("Destination is no longer available. Choose another workspace.");
     const interpretation = claimed.interpretation || {};
-    const updateId = new ObjectId(hash(`${capture._id}:update`).slice(0, 24));
-    const body = claimed.text || "Image update";
-    const update = { _id: updateId, workspaceSlug: workspace.slug, workspaceName: workspace.name, organizationSlug: workspace.organizationSlug, channel: "Update", inputMethod: claimed.inputMethod, body, createdBy: email, createdByName: claimed.createdByName, createdAt: claimed.createdAt, aiPrivate: false, captureId: capture._id, reviewState: "needs_review", actionItemStates: {}, structured: { summary: String(interpretation.summary || body).slice(0, 4000), keyPoints: [], actionItems: [], knowledgeContribution: "Original update retained. AI interpretation awaits review." } };
+    const update = captureDocument(claimed, workspace);
+    const updateId = update._id;
     // Deterministic IDs and upserts prevent duplicate evidence after a retry or
     // a process interruption between individual attachments.
     // Once any workspace evidence exists, retries must finish in that same
@@ -90,15 +88,7 @@ async function assignCapture(capture, workspace, email) {
     await retainLease();
     const complete = await captures.updateOne(leaseFilter, { $set: { status: "saved", savedAt: new Date(), updatedAt: new Date(), leaseUntil: null, leaseToken: null, automationState: "pending" } });
     if (!complete.matchedCount) return await captures.findOne({ _id: capture._id, createdBy: email });
-    try {
-      const job = await enqueueAutomationJob({ workspaceSlug: workspace.slug, kind: "capture", key: `capture:${capture._id}`, payload: { captureId: capture._id }, requestedBy: email });
-      startAutomationInBackground({ workspaceSlug: workspace.slug, jobId: job.id });
-      await captures.updateOne({ _id: capture._id, workspaceSlug: workspace.slug, automationState: "pending" }, { $set: { automationQueuedAt: new Date() } });
-    } catch {
-      // The marker is part of the same durable write as status=saved. Worker
-      // reconciliation recovers the outbox even when queue insertion fails.
-      console.error("Capture automation enqueue deferred; pending marker retained");
-    }
+    await queueSavedCapture(db, claimed);
     return { ...claimed, status: "saved", workspaceSlug: workspace.slug };
   } catch (error) {
     // Raw text and all image bytes remain in the contributor's pending capture.
@@ -119,10 +109,10 @@ export const GET = auth(async request => {
   const captureId = parameters.get("captureId") || (requestedKey ? hash(`${email}:${requestedKey}`) : "");
   if (captureId) {
     if (!safeId(captureId)) return json({ error: "Capture not found" }, 404);
-    const capture = await db.collection("update_captures").findOne({ _id: captureId, createdBy: email });
+    const capture = await db.collection("update_captures").findOne({ _id: captureId, createdBy: email, inputMethod: { $ne: "chatgpt" } });
     return capture ? json(responseFor(capture, context.workspaces)) : json({ error: "Capture not found" }, 404);
   }
-  const captures = await db.collection("update_captures").find({ createdBy: email, status: { $ne: "saved" } }, { projection: { images: 0, interpretation: 0, fingerprint: 0 } }).sort({ createdAt: -1 }).limit(20).toArray();
+  const captures = await db.collection("update_captures").find({ createdBy: email, inputMethod: { $ne: "chatgpt" }, status: { $ne: "saved" } }, { projection: { images: 0, interpretation: 0, fingerprint: 0 } }).sort({ createdAt: -1 }).limit(20).toArray();
   return json({ ...context, pendingCaptures: captures.map(capture => ({ id: capture._id, text: capture.text, imageCount: capture.imageCount, createdAt: capture.createdAt, ...responseFor(capture, context.workspaces) })) });
 });
 
@@ -186,7 +176,7 @@ export const PATCH = auth(async request => {
   const workspace = context.workspaces.find(item => item.slug === input.workspaceSlug);
   if (!workspace) return json({ error: "This workspace is unavailable." }, 403);
   const db = await getDatabase();
-  const capture = await db.collection("update_captures").findOne({ _id: input.captureId, createdBy: email });
+  const capture = await db.collection("update_captures").findOne({ _id: input.captureId, createdBy: email, inputMethod: { $ne: "chatgpt" } });
   if (!capture) return json({ error: "Capture not found" }, 404);
   if (capture.status === "saved") return json(responseFor(capture, context.workspaces));
   if (capture.committedWorkspaceSlug && capture.committedWorkspaceSlug !== workspace.slug) return json({ error: "This update is already being saved to another workspace. Retry its original destination.", ...responseFor(capture, context.workspaces) }, 409);
