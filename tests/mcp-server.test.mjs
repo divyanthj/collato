@@ -10,7 +10,7 @@ const endpoint = origin + "/api/mcp";
 const full = { email: "member@example.test", scopes: ["collato:read", "collato:write"] };
 async function route(identity, executeTool) {
   return loadModule("app/api/mcp/route.js", {
-    "@/lib/mcp/oauth": { mcpOrigin: () => origin, authenticateMcp: async () => identity },
+    "@/lib/mcp/oauth": { mcpOrigin: () => origin, allowedMcpOrigin: sender => sender === origin || sender === "https://chatgpt.com", authenticateMcp: async () => identity },
     "@/lib/mcp/server": server,
     "@/lib/mcp/tools": { executeTool }
   });
@@ -47,15 +47,15 @@ test("official Streamable HTTP client initializes, discovers scoped tools and su
   const calls = [];
   const client = await connected(t, full, async (...args) => { calls.push(args); return { status: "saved", revision: 1 }; });
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(it => it.name).sort(), ["correct_update", "get_context", "get_progress", "record_update", "resolve_review", "show_dashboard"]);
+  assert.deepEqual(tools.map(it => it.name).sort(), ["correct_update", "get_context", "get_progress", "get_team_report", "list_report_targets", "record_update", "resolve_review", "show_dashboard"]);
   for (const tool of tools) {
     assert.equal(tool.inputSchema.additionalProperties, false);
-    assert.equal(tool.annotations.readOnlyHint, tool.name.startsWith("get_") || tool.name === "show_dashboard");
-    assert.deepEqual(tool._meta.securitySchemes[0].scopes, tool.annotations.readOnlyHint ? ["collato:read"] : full.scopes);
+    assert.equal(tool.annotations.readOnlyHint, tool.name.startsWith("get_") || tool.name === "list_report_targets" || tool.name === "show_dashboard");
+    assert.deepEqual(tool._meta.securitySchemes[0].scopes, tool.name.includes("report") ? ["collato:reports"] : tool.annotations.readOnlyHint ? ["collato:read"] : full.scopes);
   }
   const result = await client.callTool({ name: "record_update", arguments: { text: "  Fixed the banner. " } });
   assert.equal(result.structuredContent.status, "saved");
-  assert.deepEqual(calls, [["record_update", { text: "Fixed the banner." }, full.email, origin]]);
+  assert.deepEqual(calls, [["record_update", { text: "Fixed the banner." }, full.email, origin, undefined]]);
   assert.equal((await client.callTool({ name: "get_progress", arguments: {} })).structuredContent.revision, 1);
 });
 
@@ -134,4 +134,25 @@ test("a bearer without read scope cannot load a dashboard template or its data",
   assert.deepEqual((await client.listResources()).resources, []);
   await assert.rejects(client.readResource({ uri: "ui://collato/personal-dashboard-v2.html" }));
   assert.equal((await client.callTool({ name: "show_dashboard", arguments: {} })).isError, true);
+});
+
+test("report tools use separate consent and never accept an actor, arbitrary target or personal token", async t => {
+  const actor = { ...full, scopes: ["collato:reports"], assistant: "Claude" };
+  const targets = await connected(t, actor, async (name, args, email, base, client) => {
+    assert.equal(email, actor.email);
+    assert.equal(client, "Claude");
+    assert.equal(base, origin);
+    assert.ok(["get_team_report", "list_report_targets"].includes(name));
+    return { items: [] };
+  });
+  const personal = await connected(t, full, () => assert.fail());
+  for (const [name, args] of [["get_team_report", { organizationSlug: "acme" }], ["list_report_targets", {}]]) {
+    const denied = await personal.callTool({ name, arguments: args });
+    assert.match(denied._meta["mcp/www_authenticate"][0], /collato:reports/);
+    assert.deepEqual((await targets.callTool({ name, arguments: args })).structuredContent, { items: [] });
+  }
+  for (const [name, args] of [["get_context", {}], ["show_dashboard", {}], ["record_update", { text: "test" }],
+    ["get_team_report", { organizationSlug: "private_1" }], ["get_team_report", { organizationSlug: "acme", since: "2026-02-30" }],
+    ["list_report_targets", { email: actor.email }]]) assert.equal((await targets.callTool({ name, arguments: args })).isError, true);
+  assert.deepEqual((await targets.listResources()).resources, []);
 });

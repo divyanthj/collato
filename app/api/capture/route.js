@@ -109,10 +109,10 @@ export const GET = auth(async request => {
   const captureId = parameters.get("captureId") || (requestedKey ? hash(`${email}:${requestedKey}`) : "");
   if (captureId) {
     if (!safeId(captureId)) return json({ error: "Capture not found" }, 404);
-    const capture = await db.collection("update_captures").findOne({ _id: captureId, createdBy: email, inputMethod: { $ne: "chatgpt" } });
+    const capture = await db.collection("update_captures").findOne({ _id: captureId, createdBy: email, inputMethod: { $in: ["typed", "voice"] } });
     return capture ? json(responseFor(capture, context.workspaces)) : json({ error: "Capture not found" }, 404);
   }
-  const captures = await db.collection("update_captures").find({ createdBy: email, inputMethod: { $ne: "chatgpt" }, status: { $ne: "saved" } }, { projection: { images: 0, interpretation: 0, fingerprint: 0 } }).sort({ createdAt: -1 }).limit(20).toArray();
+  const captures = await db.collection("update_captures").find({ createdBy: email, inputMethod: { $in: ["typed", "voice"] }, status: { $ne: "saved" } }, { projection: { images: 0, interpretation: 0, fingerprint: 0 } }).sort({ createdAt: -1 }).limit(20).toArray();
   return json({ ...context, pendingCaptures: captures.map(capture => ({ id: capture._id, text: capture.text, imageCount: capture.imageCount, createdAt: capture.createdAt, ...responseFor(capture, context.workspaces) })) });
 });
 
@@ -176,7 +176,7 @@ export const PATCH = auth(async request => {
   const workspace = context.workspaces.find(item => item.slug === input.workspaceSlug);
   if (!workspace) return json({ error: "This workspace is unavailable." }, 403);
   const db = await getDatabase();
-  const capture = await db.collection("update_captures").findOne({ _id: input.captureId, createdBy: email, inputMethod: { $ne: "chatgpt" } });
+  const capture = await db.collection("update_captures").findOne({ _id: input.captureId, createdBy: email, inputMethod: { $in: ["typed", "voice"] } });
   if (!capture) return json({ error: "Capture not found" }, 404);
   if (capture.status === "saved") return json(responseFor(capture, context.workspaces));
   if (capture.committedWorkspaceSlug && capture.committedWorkspaceSlug !== workspace.slug) return json({ error: "This update is already being saved to another workspace. Retry its original destination.", ...responseFor(capture, context.workspaces) }, 409);

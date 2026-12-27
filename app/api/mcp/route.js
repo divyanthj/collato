@@ -1,4 +1,4 @@
-import { authenticateMcp, mcpOrigin } from "@/lib/mcp/oauth";
+import { allowedMcpOrigin, authenticateMcp, mcpOrigin } from "@/lib/mcp/oauth";
 import { handleMcpRequest, challenge } from "@/lib/mcp/server";
 import { executeTool } from "@/lib/mcp/tools";
 
@@ -14,7 +14,7 @@ export async function POST(request) {
   try {
     const origin = mcpOrigin(request);
     const sender = request.headers.get("origin");
-    if (sender !== null && sender !== origin && sender !== "https://chatgpt.com") {
+    if (sender !== null && !allowedMcpOrigin(sender, origin)) {
       return new Response(null, { status: 403, headers });
     }
     const identity = await authenticateMcp(request);

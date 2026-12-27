@@ -272,3 +272,19 @@ test("identical ticket titles in different projects stay distinct and a cross-pr
   assert.equal((await f.run(wrong)).effects[0].kind, "review_requested");
   assert.ok(f.rowsFor("workspace_tasks").every(task => task.status === "open"));
 });
+
+test("history and its corrections contribute only events, even when a model requests a card", async () => {
+  const f = await fixture(input => ({ events: [fact("Shop", input)], actions: [{ action: "create", title: "Old task" }] }));
+  const entry = await f.recordUpdate({ ...original, source: "History import", historical: true, eventDate: "2021-04-13", text: "Opened the shop." });
+  await f.run(entry);
+  const revision = await f.correctUpdate({ ...correction, updateId: entry.updateId, text: "Opened the new shop." });
+  await f.run(revision);
+  const row = f.rowsFor("workspace_updates")[0];
+  assert.equal(row.mcpSource, "History import");
+  assert.equal(row.mcpHistorical, true);
+  assert.equal(row.mcpEvents[0].date, "2021-04-13");
+  assert.equal(row.mcpEvents[0].quote, "Opened the new shop.");
+  assert.equal(f.rowsFor("workspace_tasks").length, 0);
+  assert.equal(f.rowsFor("automation_reviews").length, 0);
+  assert.ok(f.plans.every(plan => plan.tasks.length === 0));
+});

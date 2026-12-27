@@ -48,9 +48,13 @@ export default async function DashboardPage({ searchParams }) {
       <summary className="cursor-pointer font-semibold">You have an invitation <span className="ml-2 text-sm font-normal text-base-content/60">{pendingOrganizationInvites.length + pendingWorkspaceInvites.length} pending</span></summary>
       <div className="mt-4"><InviteInbox organizationInvites={pendingOrganizationInvites} workspaceInvites={pendingWorkspaceInvites} title="Join your team" description="Accept your invitation to start giving updates." /></div>
     </details>}
+    <nav aria-label="Personal data" className="mb-5 flex flex-wrap items-center justify-end gap-x-5 gap-y-2 text-sm font-medium text-primary">
+      <Link href="/dashboard/import" className="hover:underline">Import history</Link>
+      <Link href="/dashboard/connections" className="hover:underline">Connections</Link>
+    </nav>
     {personal && <section className="simple-panel mb-6 flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
       <div>
-        <p className="section-kicker">ChatGPT · Only you</p>
+        <p className="section-kicker">Only you</p>
         <h2 className="mt-2 text-xl font-semibold">{personal.name}</h2>
         <p className="mt-1 text-sm text-base-content/65">Updates saved to this board stay separate from your team.</p>
       </div>

@@ -20,7 +20,7 @@ export default async function WorkspaceTasksPage({ params }) {
         <h1 className="mt-3 text-3xl font-semibold sm:text-4xl">{workspace.name}</h1>
         <p className="mt-3 text-sm leading-7 text-base-content/65">
           {workspace.isPersonal
-            ? "Updates you save in ChatGPT can create tasks here. Check Reviews for changes that need your input."
+            ? "Your connected assistants and messages can create tasks here. Check Reviews for changes that need your input."
             : "Track tasks created from field updates and make any corrections. Uncertain AI changes wait in the workbench for review."}
         </p>
         <WorkspaceSubnav workspaceSlug={workspace.slug} isPersonal={workspace.isPersonal} canManage active="tasks" />

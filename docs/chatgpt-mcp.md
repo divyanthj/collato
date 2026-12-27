@@ -2,6 +2,8 @@
 
 Each connected account has a private **Personal board**. ChatGPT can save an update, find it from another chat, check the board and correct a detail. Milestone 2 adds automatic project grouping and interactive views inside ChatGPT and Collato. The account needs no team or paid seat. Personal records are excluded from team routing, invitations and billing.
 
+Milestone 3 lets you [connect other assistants](mcp-clients.md), [read team reports](mcp-team-reports.md), [log WhatsApp or Telegram messages](messaging.md) and [import selected historical entries](history-import.md). Open **Dashboard → Connections** to copy the MCP URL and review or revoke individual grants. Existing personal tokens stay personal. Grant team access separately.
+
 ## Try it on a preview
 
 1. Deploy `feature/chatgpt-mcp` to a stable HTTPS origin. Use a separate preview database and configure sign-in for that origin. ChatGPT must be able to reach the MCP and OAuth endpoints without a hosting-provider login prompt.
@@ -40,11 +42,11 @@ Ask for a dashboard in ChatGPT or open **Personal board → Insights**. Pick a p
 
 Collato uses the same background model call for events and tasks. It looks for decisions, activities, commitments and observed measurements, up to 12 events per update. It uses visible project and metric names to keep recurring subjects together. Projects are labels inside the personal board. An uncertain topic can appear under **Unsorted**. Include the project, local date and units when they matter. Only measurements with a matching number and unit in the source can appear on a chart. Updates from before Milestone 2 and updates still awaiting analysis use simpler text rules. A missing event does not mean the original update was lost.
 
-Each dashboard searches the latest 800 eligible updates and shows up to 200 matching events, most recent date first. A notice flags partial results. Ask for a specific project, metric or date range to narrow the view. The dashboard reads only the signed-in owner’s current ChatGPT entries that are available to AI. Excluding a source or correcting it affects subsequent reads. It cannot retract results already delivered to a chat.
+Each dashboard searches the latest 800 eligible updates and shows up to 200 matching events, most recent date first. A notice flags partial results. Ask for a specific project, metric or date range to narrow the view. The dashboard reads only the signed-in owner’s current personal entries that are available to AI, including imports and linked channels. Excluding a source or correcting it affects subsequent reads. It cannot retract results already delivered to a chat.
 
 ## Server contract
 
-The endpoint uses stateless Streamable HTTP with the official MCP SDK. Send JSON-RPC via POST with `Accept: application/json, text/event-stream`. There is no persistent GET stream. Requests use a bearer token scoped to this resource. Browser cookies alone grant no tool access. Tool arguments cannot select an email, organization or workspace.
+The endpoint uses stateless Streamable HTTP with the official MCP SDK. Send JSON-RPC via POST with `Accept: application/json, text/event-stream`. There is no persistent GET stream. Requests use a bearer token scoped to this resource. Browser cookies alone grant no tool access. Personal tools cannot select an email, organization or workspace. Only the reporting tools accept team targets, subject to separate permission and ownership checks.
 
 | Tool | Use |
 | --- | --- |
@@ -59,7 +61,7 @@ The read-only `show_dashboard` tool returns counts, project names and an Insight
 
 A write receipt confirms persistence. The automation job updates the existing Kanban board asynchronously. Its state can be pending, queued, running, succeeded, blocked or failed. Check actual cards and questions before reporting a task change. Writes are limited to 30 calls per account per minute. The service stores that counter in `mcp_write_limits`.
 
-Authorization uses the ChatGPT callback `https://chatgpt.com/connector_platform_oauth_redirect`, a public client, authorization code with PKCE S256, issuer identification and a resource-bound token. Read tools require `collato:read`. Writes also require `collato:write`. Access lasts up to one hour. Rotating refresh tokens expire at most 30 days after initial authorization. Reuse of a spent refresh token revokes its grant. The revocation endpoint is `/oauth/revoke`.
+Authorization uses the ChatGPT callback `https://chatgpt.com/connector_platform_oauth_redirect`, a public client, authorization code with PKCE S256, issuer identification and a resource-bound token. Personal reads require `collato:read`. Personal writes also require `collato:write`. The read-only tools `list_report_targets` and `get_team_report` require `collato:reports`. Access lasts up to one hour. Rotating refresh tokens expire at most 30 days after initial authorization. Reuse of a spent refresh token revokes its grant. The revocation endpoint is `/oauth/revoke`.
 
 ## Verify locally
 
@@ -72,4 +74,4 @@ npm run build
 node scripts/verify-chatgpt-mcp.mjs
 ```
 
-The build requires the usual app environment. The integration check requires a local `mongod` executable on PATH or in `MONGOD_BIN`. It starts its own disposable loopback database, local Next server, Auth.js test sessions and simulated model endpoint. It exercises discovery, registration, consent, real MCP SDK calls, card creation and movement, project filters, dated events, measurement corrections, dashboard resources, cross-account denial, retry deduplication, corrections, review approval, AI exclusion and revocation. It does not contact ChatGPT or evaluate a live model.
+The build requires the usual app environment. The integration check requires a local `mongod` executable on PATH or in `MONGOD_BIN`. It starts its own disposable loopback database, local Next server, Auth.js test sessions and simulated model endpoint. It exercises discovery, registration, consent, real MCP SDK calls, card creation and movement, project filters, dated events, measurement corrections, dashboard resources, cross-account denial, retry deduplication, corrections, review approval, AI exclusion and revocation. It also checks a second OAuth client, message linking and disconnection, signed webhook deliveries, import behavior and report isolation. Provider replies use a loopback test server. It does not contact real assistants, messaging services or a live model.

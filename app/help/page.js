@@ -11,6 +11,15 @@ const sections = [
       "Open Updates to exclude a source from future AI use. Corrections preserve earlier versions in Collato. Disconnecting in ChatGPT leaves your saved records in place."
     ]
   },
+  {
+    id: "connections", title: "Connect other apps or import history",
+    paragraphs: [
+      "Open Connections on your dashboard to copy the MCP URL for ChatGPT, Claude or another approved assistant. Use OAuth and review what each assistant can access. You can disconnect an assistant here at any time.",
+      "To log direct messages, open WhatsApp or Telegram from Connections and send CONNECT. Paste the code from your own chat into Collato within ten minutes. After linking, direct text messages to the bot become personal updates. Send STOP to disconnect.",
+      "Open Import history to choose messages from a ChatGPT export or a dated text or JSON file. Edit the selection before importing. These entries appear in Insights and leave current tasks unchanged.",
+      "Organization owners can grant permission to read team reports. Ask for a weekly summary across your workspaces or the overdue tasks for one team. Personal boards stay outside team reports."
+    ]
+  },
   { id: "give-an-update", title: "Give an update", paragraphs: ["Open Collato and tap the record button. Allow microphone access, then say what happened. Stop when you’re done and add photos if they help. You can also send photos without recording.", "You can also send photos without recording, or use the optional text field. For a photo or text update, tap Send update. Keep the page open until Collato confirms it has saved your update."] },
   { id: "where-it-goes", title: "How Collato finds the workspace", paragraphs: ["You can belong to several organizations or workspaces. You don’t need to pick one before recording. Mention the project, team, location or work you’re talking about so Collato has useful context.", "Collato considers only workspaces you’re allowed to contribute to. When the destination is clear, it saves there automatically. If it’s unsure, choose the right workspace from a short list. It won’t post the same update across all your organizations.", "If organizing fails, your submitted update is kept so you can choose a destination or retry. Don’t resend a saved update unless you mean to create another one."] },
   { id: "join-your-team", title: "Join your team", paragraphs: ["Sign in with the email address your owner invited. Accept your organization and workspace invitations when they appear. If you can’t see a place to give updates, ask the owner to add you to a workspace.", "Contributors don’t need to set up their own organization or subscription to join an invited team. If you signed in with the wrong email, sign out and use your invited account."] },
