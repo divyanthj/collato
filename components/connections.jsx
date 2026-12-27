@@ -2,9 +2,73 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { checkDeployment } from "@/lib/mcp/deployment-check";
 
 const labels = { "collato:read": "Read personal board", "collato:write": "Update personal board", "collato:reports": "Read team reports" };
 const names = { whatsapp: "WhatsApp", telegram: "Telegram" };
+const trialPrompt = "@Collato, I’ve started fixing mobile checkout for my shop. Track that and show my Kanban board.";
+
+function CopyButton({ value, children }) {
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(""), 3000);
+    return () => clearTimeout(timer);
+  }, [message]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setMessage("Copied");
+    } catch { setMessage("Select and copy manually"); }
+  }
+  return <button type="button" className="btn btn-sm" onClick={copy} aria-live="polite">{message || children}</button>;
+}
+
+function ConnectionCheck({ endpoint }) {
+  const [origin, setOrigin] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState(null);
+  useEffect(() => setOrigin(window.location.origin), []);
+  const mismatch = origin && endpoint !== origin + "/api/mcp";
+
+  async function check() {
+    if (!origin || mismatch || checking) return;
+    setChecking(true);
+    setResult(null);
+    try {
+      const { ok, local, checks } = await checkDeployment(origin);
+      const errors = [...new Set(checks.map(item => item.error).filter(Boolean))];
+      setResult({ ok, local, errors });
+    } catch {
+      setResult({ ok: false, errors: ["Couldn’t check the public endpoints. Confirm the MCP URL and try again."] });
+    } finally { setChecking(false); }
+  }
+
+  return <div className="py-5">
+    {mismatch ? (
+      <p className="text-sm leading-6 text-base-content/80" role="status">This page and the MCP URL use different origins. Open Connections on the domain shown above to run the check.</p>
+    ) : (
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn btn-outline btn-sm" onClick={check} disabled={!origin || checking}>
+          {checking ? "Checking…" : "Check connection"}
+        </button>
+        <p className="min-w-0 flex-1 basis-52 text-xs leading-5 text-base-content/70">Checks public OAuth discovery and the MCP sign-in challenge without using your session.</p>
+      </div>
+    )}
+    <div role="status" aria-live="polite" className="break-words leading-6">
+      {result?.ok && <p className="mt-3 text-primary">{result.local
+        ? "Local checks passed. ChatGPT needs a public HTTPS URL."
+        : "Public discovery passed. Sign in through your assistant and try an update to verify board access."}</p>}
+      {result?.errors.map(error => <p key={error} className="mt-3 text-error">{error}</p>)}
+    </div>
+    <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">Try it in ChatGPT</h3>
+      <CopyButton value={trialPrompt}>Copy prompt</CopyButton>
+    </div>
+    <p className="mt-2 select-all leading-6">{trialPrompt}</p>
+    <p className="mt-2 text-xs leading-5 text-base-content/70">Replace the example with your own task. Sending it saves a real update to your personal board.</p>
+  </div>;
+}
 
 export function Connections({ assistants, channels, endpoint, account }) {
   const router = useRouter();
@@ -27,13 +91,6 @@ export function Connections({ assistants, channels, endpoint, account }) {
       router.refresh();
     } catch (error) { setStatus({ error: true, text: error.message }); }
     finally { setPending(false); }
-  }
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(endpoint);
-      setStatus({ text: "MCP URL copied." });
-    } catch { setStatus({ text: "Select the URL to copy it manually." }); }
   }
 
   const disconnect = (provider, name, id) => (
@@ -60,11 +117,12 @@ export function Connections({ assistants, channels, endpoint, account }) {
             <p className="leading-6">Add this MCP URL in ChatGPT, Claude or another approved assistant. Choose OAuth, sign in to Collato and review the permissions.</p>
             <div className="mt-3 flex items-center gap-3 rounded-xl bg-base-200 px-3 py-2">
               <code className="min-w-0 flex-1 select-all break-all text-xs">{endpoint}</code>
-              <button type="button" className="btn btn-sm" onClick={copy}>Copy URL</button>
+              <CopyButton value={endpoint}>Copy URL</CopyButton>
             </div>
             <p className="mt-3 text-xs leading-5 text-base-content/65">Organization owners can grant separate read access for team reports.</p>
           </> : <p>Assistant connections are unavailable on this deployment.</p>}
         </div>
+        {endpoint && <ConnectionCheck key={endpoint} endpoint={endpoint} />}
       </div>
     </section>
     <section className="mt-8">

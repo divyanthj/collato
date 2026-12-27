@@ -76,7 +76,9 @@ test("read grants cannot write, user-supplied destinations, query operators and 
     ["show_dashboard", { project: { $ne: null } }], ["show_dashboard", { workspaceSlug: "another" }],
     ["show_dashboard", { view: "delete" }], ["show_dashboard", { since: "2026-04-31" }],
     ["record_update", { text: " " }], ["record_update", { text: "x".repeat(4001) }],
-    ["get_progress", { limit: 21 }], ["get_context", { query: { $ne: null } }],
+    ["get_progress", { revision: 1 }], ["get_progress", { updateId: "z".repeat(24) }],
+    ["get_progress", { updateId: "a".repeat(24), revision: 0 }], ["get_progress", { updateId: "b".repeat(24), project: "Shop" }],
+    ["get_progress", { updateId: "c".repeat(24), limit: 8 }], ["get_progress", { limit: 21 }], ["get_context", { query: { $ne: null } }],
     ["correct_update", { updateId: "a".repeat(24), text: "Replacement" }],
     ["resolve_review", { reviewId: "b".repeat(24), decision: "drop" }]
   ]) assert.equal((await client.callTool({ name, arguments: args })).isError, true);
@@ -105,8 +107,8 @@ test("dashboard is a read-only MCP App, with a static resource and private view 
     return { view: args.view, projects: [{ name: "Fitness", count: 1 }], events: [{ quote }], hasMore: false, pending: 0 };
   });
   const { resources } = await client.listResources();
-  assert.equal(resources.length, 1);
-  const { uri } = resources[0];
+  assert.equal(resources.length, 2);
+  const { uri } = resources.find(item => item.uri.includes("personal-dashboard"));
   const { tools } = await client.listTools();
   const tool = tools.find(item => item.name === "show_dashboard");
   assert.equal(tool._meta.ui.resourceUri, uri);
@@ -132,6 +134,8 @@ test("dashboard is a read-only MCP App, with a static resource and private view 
 test("a bearer without read scope cannot load a dashboard template or its data", async t => {
   const client = await connected(t, { ...full, scopes: ["collato:write"] }, async () => assert.fail());
   assert.deepEqual((await client.listResources()).resources, []);
+  await assert.rejects(client.readResource({ uri: "ui://collato/personal-board-v4.html" }));
+  assert.equal((await client.callTool({ name: "get_progress", arguments: {} })).isError, true);
   await assert.rejects(client.readResource({ uri: "ui://collato/personal-dashboard-v2.html" }));
   assert.equal((await client.callTool({ name: "show_dashboard", arguments: {} })).isError, true);
 });
@@ -155,4 +159,45 @@ test("report tools use separate consent and never accept an actor, arbitrary tar
     ["get_team_report", { organizationSlug: "private_1" }], ["get_team_report", { organizationSlug: "acme", since: "2026-02-30" }],
     ["list_report_targets", { email: actor.email }]]) assert.equal((await targets.callTool({ name, arguments: args })).isError, true);
   assert.deepEqual((await targets.listResources()).resources, []);
+});
+
+test("Kanban and receipts share a static app with a read-only refresh and model-safe fallback", async t => {
+  const focus = { updateId: "b".repeat(24), revision: 1 };
+  const receipt = { ...focus, status: "applied", taskIds: ["a".repeat(24)] };
+  const card = { taskId: receipt.taskIds[0], title: "Fix checkout", status: "in_progress", sourceQuote: "Source excerpt", description: "Details for display" };
+  const client = await connected(t, full, async (name, args) => {
+    if (name === "get_progress") return { tasks: [card], questions: [], ...(args.updateId && { receipt }) };
+    return { ...focus, status: "saved", receipt, tasks: [card], questions: [], replayed: true };
+  });
+  const { resources } = await client.listResources();
+  const { uri } = resources.find(item => item.uri.includes("personal-board"));
+  const { tools } = await client.listTools();
+  const resource = (await client.readResource({ uri })).contents[0];
+  assert.equal(resource.mimeType, "text/html;profile=mcp-app");
+  assert.deepEqual(resource._meta.ui.csp.connectDomains, []);
+  assert.doesNotMatch(resource.text, /<script[^>]+src=|Source excerpt|record_update|correct_update|resolve_review/i);
+  for (const name of ["record_update", "correct_update", "get_progress"]) {
+    const tool = tools.find(tool => tool.name === name);
+    const reading = name === "get_progress";
+    assert.equal(tool._meta.ui.resourceUri, uri);
+    assert.deepEqual(tool._meta.ui.visibility, reading ? ["model", "app"] : ["model"]);
+    assert.equal(tool._meta["openai/widgetAccessible"], reading);
+    const args = reading ? { updateId: focus.updateId } : {
+      text: "Sensitive input", ...(name === "record_update" ? { entryKey: "private-key" } : { updateId: focus.updateId, expectedRevision: 1 })
+    };
+    const response = await client.callTool({ name, arguments: args });
+    assert.deepEqual(response._meta.filters, focus);
+    assert.equal(response._meta.board.compact, true);
+    assert.equal(response._meta.board.receipt.replayed, !reading);
+    assert.deepEqual(response._meta.board.tasks, [card]);
+    assert.deepEqual(response.structuredContent.receipt, receipt);
+    assert.deepEqual(JSON.parse(response.content[0].text), response.structuredContent);
+    assert.doesNotMatch(JSON.stringify(response.structuredContent), /Source excerpt|Details for display/);
+    assert.doesNotMatch(JSON.stringify(response), /Sensitive input|private-key/);
+  }
+  const filters = { project: "Shop", limit: 5 };
+  const response = await client.callTool({ name: "get_progress", arguments: filters });
+  assert.equal(response._meta.board.compact, false);
+  assert.deepEqual(response._meta.filters, filters);
+  assert.equal(response.structuredContent.tasks[0].title, card.title);
 });

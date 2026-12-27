@@ -65,7 +65,7 @@ test("events group by normalized project, filter by reported civil dates, and ke
   assert.equal(focused.projects.length, 1);
   assert.equal(focused.projects[0].count, 2);
   assert.ok(focused.events.every(item => item.project === focused.project));
-  assert.doesNotMatch(JSON.stringify(focused), /Fitness|Common Man|trailer|12.5/);
+  assert.doesNotMatch(JSON.stringify(focused), /Fitness|Common Man|trailer|12\.5/);
   const range = await f.read({ since: "2026-12-25", before: "2026-12-26" });
   assert.deepEqual(Array.from(range.events, item => item.kind), ["decision"]);
   assert.equal((await f.read({ kind: "commitment" })).events[0].kind, "commitment");

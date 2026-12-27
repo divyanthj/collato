@@ -14,6 +14,7 @@ import { MongoClient } from "mongodb";
 import { encode } from "next-auth/jwt";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { checkDeployment } from "../lib/mcp/deployment-check.js";
 
 const host = "127.0.0.1";
 const publicOrigin = "https://collato.example.test";
@@ -109,6 +110,8 @@ try {
   const denied = await request("/api/mcp", { method: "POST" });
   assert.equal(denied.status, 401);
   assert.match(denied.headers.get("www-authenticate"), /resource_metadata/);
+  const discovery = await checkDeployment(publicOrigin, (url, options) => request(new URL(url).pathname, options));
+  assert.equal(discovery.ok, true, JSON.stringify(discovery.checks));
   const connect = async (email, scope, redirect_uri = "https://chatgpt.com/connector_platform_oauth_redirect") => {
     const registration = await request("/oauth/register", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -172,13 +175,30 @@ try {
     return record.automationState === "succeeded";
   });
   const first = { text: "I started fixing checkout (mobile)." };
-  const saved = await call("record_update", first);
+  const outcome = ({ updateId, revision }) => call("get_progress", { updateId, revision });
+  const submitted = await client.callTool({ name: "record_update", arguments: first });
+  const saved = submitted.structuredContent;
+  assert.ok(["processing", "applied"].includes(saved.receipt.status));
+  assert.deepEqual(submitted._meta.filters, { updateId: saved.updateId, revision: 1 });
+  assert.equal(submitted._meta.board.compact, true);
   const duplicate = await call("record_update", first);
   assert.equal(saved.updateId, duplicate.updateId);
   assert.equal(duplicate.replayed, true);
   await waitForBoard(saved.updateId);
   assert.equal((await call("get_context", { query: "(mobile)" })).updates.length, 1);
   const initial = await call("get_progress");
+  const cardResult = await client.callTool({ name: "get_progress", arguments: submitted._meta.filters });
+  assert.equal(cardResult.structuredContent.receipt.status, "applied");
+  assert.deepEqual(cardResult.structuredContent.receipt.taskIds, [initial.tasks[0].taskId]);
+  assert.equal(cardResult._meta.board.tasks[0].sourceQuote, first.text);
+  assert.ok(!JSON.stringify(cardResult.content).includes(first.text));
+  const unavailable = await other.call("get_progress", submitted._meta.filters);
+  assert.equal(unavailable.receipt.status, "unavailable");
+  assert.deepEqual(unavailable.tasks, []);
+  assert.equal(await db.collection("workspaces").countDocuments(), 1);
+  const replay = await call("record_update", first);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.receipt.status, "applied");
   assert.equal(initial.tasks[0].status, "in_progress");
   assert.equal(initial.tasks[0].project, "Legal Arena");
   assert.equal((await call("get_progress", { project: "Fitness" })).tasks.length, 0);
@@ -193,6 +213,9 @@ try {
   const completion = await call("record_update", { text: "I finished fixing checkout." });
   await waitForBoard(completion.updateId);
   assert.equal((await call("get_progress")).tasks[0].status, "done");
+  const previousCard = await client.callTool({ name: "get_progress", arguments: submitted._meta.filters });
+  assert.equal(previousCard._meta.board.tasks[0].sourceQuote, first.text);
+  assert.equal(previousCard._meta.board.tasks[0].status, "done");
   console.log("Saved one update across retries, moved one real Kanban card, checked rendering and owner isolation.");
 
   const correction = { updateId: completion.updateId, expectedRevision: 1, text: "Checkout is still in progress." };
@@ -203,22 +226,42 @@ try {
   assert.equal((await call("correct_update", correction)).replayed, true);
   await call("correct_update", { ...correction, text: "Stale overwrite" }, true);
   assert.equal((await call("get_context", { query: "finished" })).updates.length, 0);
+  const original = await outcome(completion);
+  assert.equal(original.receipt.status, "superseded");
+  assert.deepEqual(original.tasks, []);
+  const oldRetry = await call("record_update", { text: "I finished fixing checkout." });
+  assert.equal(oldRetry.revision, 2);
+  assert.equal(oldRetry.receipt.status, "superseded");
+  assert.equal(oldRetry.receipt.revision, 1);
+  assert.equal((await outcome(revised)).receipt.status, "applied");
   const revisedBoard = await call("get_progress");
   assert.equal(revisedBoard.tasks.length, 1);
   assert.equal(revisedBoard.tasks[0].status, "in_progress");
   const uncertain = await call("record_update", { text: "I finished it." });
   await waitForBoard(uncertain.updateId);
   const review = (await call("get_progress")).questions[0];
+  const awaiting = await outcome(uncertain);
+  assert.equal(awaiting.receipt.status, "needs_review");
+  assert.deepEqual(awaiting.questions, [review]);
+  assert.deepEqual((await outcome(revised)).questions, []);
   const decision = { reviewId: review.reviewId, decision: "approve" };
   await other.call("resolve_review", decision, true);
   await call("resolve_review", decision);
+  const approved = await outcome(uncertain);
+  assert.equal(approved.receipt.status, "applied");
+  assert.deepEqual(approved.questions, []);
+  assert.equal(approved.tasks[0].status, "done");
+  console.log("Receipts for retries, superseded updates, pending and approved changes passed.");
   assert.equal((await call("get_progress")).tasks[0].status, "done");
   const entry = async (text, eventDate) => {
     const saved = await call("record_update", { text, eventDate });
     await waitForBoard(saved.updateId);
     return saved;
   };
-  await entry("I chose Paddle for Legal Arena.", "2026-12-17");
+  const choice = await entry("I chose Paddle for Legal Arena.", "2026-12-17");
+  const note = await outcome(choice);
+  assert.equal(note.receipt.status, "recorded");
+  assert.deepEqual(note.tasks, []);
   await entry("I will test mobile checkout.", "2026-12-18");
   await entry("Bench press 10 kg per hand.", "2026-12-19");
   const latest = await entry("Bench press 15 kg per hand.", "2026-12-23");
@@ -238,7 +281,9 @@ try {
   const detail = (await call("get_context", { updateId: latest.updateId })).updates[0];
   assert.equal(detail.events[0].value, 12.5);
   assert.equal(detail.eventDate, "2026-12-23");
-  const widget = (await client.listResources()).resources[0];
+  const { resources } = await client.listResources();
+  assert.equal(resources.length, 2);
+  const widget = resources.find(item => item.uri.includes("personal-dashboard"));
   const template = (await client.readResource({ uri: widget.uri })).contents[0];
   assert.equal(template.mimeType, "text/html;profile=mcp-app");
   assert.ok(!template.text.includes("I chose Paddle"));
@@ -270,6 +315,7 @@ try {
   assert.equal((await (await post("import", history)).json()).replayed, true);
   const historyCorrection = await call("correct_update", { text: "I started testing checkout.", expectedRevision: 1, updateId: savedHistory.updateId });
   await waitForBoard(historyCorrection.updateId);
+  assert.equal((await outcome(historyCorrection)).receipt.status, "recorded");
   const historical = await dashboard({ since: "2021-06-15", before: "2021-06-16" });
   assert.equal(historical.events.length, 1);
   assert.equal(historical.events[0].source, "History import");
@@ -345,6 +391,8 @@ try {
   await db.collection("workspace_updates").updateOne({ body: first.text }, { $set: { aiPrivate: true } });
   assert.equal((await call("get_progress")).tasks.length, 0);
   assert.equal((await call("get_context", { updateId: saved.updateId })).updates.length, 0);
+  assert.equal((await outcome(saved)).receipt.status, "unavailable");
+  assert.deepEqual((await outcome(uncertain)).tasks, []);
   assert.ok(!(await dashboard({})).events.some(item => item.updateId === saved.updateId));
   await request("/oauth/revoke", { method: "POST", body: new URLSearchParams({ client_id, token: access_token }) });
   assert.equal((await request("/api/mcp", { method: "POST", headers: { authorization: "Bearer " + access_token } })).status, 401);
